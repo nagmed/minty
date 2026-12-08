@@ -39,7 +39,7 @@
     --sep: rgba(255,255,255,.08); --accent: #4d9fff; --accent-soft: rgba(77,159,255,.16);
   }
   .phone { background: var(--bg); color: var(--text); }
-  .phone { --income: #34c759; --expense: #ff453a; --streak: #ff9500; }
+  .phone { --ok: #34c759; --warn: #ff9500; }
 
   .screen { position: absolute; inset: 0; bottom: 64px; overflow-y: auto; display: none; padding: 18px 14px 90px; }
   .screen.active { display: block; }
@@ -54,47 +54,33 @@
   .greet { display: flex; justify-content: space-between; align-items: center; margin: 4px 4px 14px; }
   .greet h2 { font-size: 20px; font-weight: 700; }
   .chip { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; }
-  .balance-card { background: linear-gradient(135deg, #3390ec, #30b0c7); color: #fff; }
-  .balance-card .hint { color: rgba(255,255,255,.75); }
-  .balance-sum { font-size: 34px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -.5px; }
-  .balance-fx { font-size: 12px; color: rgba(255,255,255,.8); margin-bottom: 12px; }
-  .balance-row { display: flex; gap: 8px; }
-  .balance-pill { flex: 1; background: rgba(255,255,255,.16); border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
-  .streak-card { display: flex; gap: 14px; align-items: center; }
-  .streak-fire { font-size: 30px; }
-  .streak-info { flex: 1; }
-  .streak-info b { font-size: 15px; }
-  .week { display: flex; gap: 5px; margin-top: 8px; }
-  .week i { width: 20px; height: 20px; border-radius: 50%; background: var(--sep); font-size: 9px; font-style: normal; display: flex; align-items: center; justify-content: center; color: var(--hint); }
-  .week i.done { background: var(--streak); color: #fff; }
+  .hero-card { background: linear-gradient(135deg, #3390ec, #30b0c7); color: #fff; }
+  .hero-card .hint { color: rgba(255,255,255,.75); }
+  .hero-sum { font-size: 34px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -.5px; }
+  .hero-sub { font-size: 12px; color: rgba(255,255,255,.8); margin-bottom: 12px; }
+  .hero-row { display: flex; gap: 8px; }
+  .hero-pill { flex: 1; background: rgba(255,255,255,.16); border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
   .sub-row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--sep); }
   .sub-row:last-child { border-bottom: 0; }
   .sub-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0; }
+  .sub-ico.done { background: rgba(52,199,89,.15); }
   .sub-main { flex: 1; min-width: 0; }
   .sub-main b { font-size: 14px; display: block; }
   .sub-main span { font-size: 12px; color: var(--hint); }
   .sub-sum { font-weight: 700; font-size: 14px; text-align: right; }
-  .badge-soon { display: inline-block; background: rgba(255,149,0,.15); color: var(--streak); border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 700; margin-left: 6px; }
+  .badge-soon { display: inline-block; background: rgba(255,149,0,.15); color: var(--warn); border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 700; margin-left: 6px; }
   .goal-head { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 3px; }
-  .goal-head .pct { color: var(--income); }
+  .goal-head .pct { color: var(--ok); }
   .goal-nums { font-size: 12px; color: var(--hint); margin-bottom: 8px; }
   .progress { height: 10px; border-radius: 999px; background: var(--sep); overflow: hidden; }
   .progress i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #34c759, #30b0c7); }
-
-  /* Операции */
-  .screen h3.page-title { font-size: 22px; font-weight: 800; margin: 4px 4px 12px; display: flex; justify-content: space-between; align-items: center; }
-  .op-day { font-size: 12px; font-weight: 700; color: var(--hint); margin: 14px 4px 4px; }
-  .op-row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--sep); }
-  .op-row:last-child { border-bottom: 0; }
-  .op-sum { font-weight: 700; font-size: 14px; }
-  .op-sum.plus { color: var(--income); }
-  .op-sum.minus { color: var(--text); }
 
   /* Подписки */
   .month-total { text-align: center; padding: 20px 16px; }
   .month-total .sum { font-size: 30px; font-weight: 800; margin: 4px 0; }
 
   /* Цели */
+  .screen h3.page-title { font-size: 22px; font-weight: 800; margin: 4px 4px 12px; display: flex; justify-content: space-between; align-items: center; }
   .goal-big .goal-head { font-size: 15px; }
   .goal-actions { display: flex; gap: 8px; margin-top: 12px; }
   .btn { flex: 1; border: 0; border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -109,7 +95,7 @@
   /* Статистика */
   .donut-wrap { display: flex; align-items: center; gap: 18px; }
   .donut { width: 140px; height: 140px; border-radius: 50%; flex-shrink: 0; position: relative;
-    background: conic-gradient(#34c759 0 34%, #3390ec 34% 52%, #ff9500 52% 64%, #bf5af2 64% 72%, #8a8f99 72% 100%); }
+    background: conic-gradient(#bf5af2 0 49%, #34c759 49% 84%, #ff9500 84% 95%, #3390ec 95% 100%); }
   .donut::after { content: ""; position: absolute; inset: 24px; border-radius: 50%; background: var(--card); }
   .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1; }
   .donut .center b { font-size: 16px; }
@@ -150,7 +136,7 @@
 <body>
   <div class="page-head">
     <h1>Minty — дизайн-макет</h1>
-    <p>5 экранов · геймификация · тема Telegram</p>
+    <p>4 экрана · подписки, цели, статистика · геймификация</p>
     <div class="theme-toggle">
       <button data-t="light">Светлая</button>
       <button data-t="dark" class="active">Тёмная</button>
@@ -166,24 +152,13 @@
         <span class="chip">⭐ Ур. 4 · Экономист</span>
       </div>
 
-      <div class="card balance-card">
-        <div class="hint">Общий баланс</div>
-        <div class="balance-sum">184 250 ₽</div>
-        <div class="balance-fx">≈ $2 030 · 1 850 € по курсу ЦБ</div>
-        <div class="balance-row">
-          <div class="balance-pill">↑ +96 000 ₽ доход</div>
-          <div class="balance-pill">↓ −42 380 ₽ расход</div>
-        </div>
-      </div>
-
-      <div class="card streak-card">
-        <div class="streak-fire">🔥</div>
-        <div class="streak-info">
-          <b>12 дней подряд</b>
-          <div class="hint">ведёшь учёт · до достижения «2 недели» — 2 дня</div>
-          <div class="week">
-            <i class="done">пн</i><i class="done">вт</i><i class="done">ср</i><i class="done">чт</i><i class="done">пт</i><i class="done">сб</i><i>вс</i>
-          </div>
+      <div class="card hero-card">
+        <div class="hint">Подписки в месяц</div>
+        <div class="hero-sum">2 846 ₽</div>
+        <div class="hero-sub">5 активных · 34 152 ₽ в год</div>
+        <div class="hero-row">
+          <div class="hero-pill">✓ Списано в декабре: 348 ₽</div>
+          <div class="hero-pill">Осталось списаний: 3</div>
         </div>
       </div>
 
@@ -195,14 +170,14 @@
           <div class="sub-sum">799 ₽</div>
         </div>
         <div class="sub-row">
-          <div class="sub-ico">☁️</div>
-          <div class="sub-main"><b>iCloud+</b><span>11 дек · ежемесячно</span></div>
-          <div class="sub-sum">149 ₽</div>
+          <div class="sub-ico">🟡</div>
+          <div class="sub-main"><b>Яндекс Плюс</b><span>20 дек · ежемесячно</span></div>
+          <div class="sub-sum">299 ₽</div>
         </div>
         <div class="sub-row">
-          <div class="sub-ico">🎵</div>
-          <div class="sub-main"><b>Spotify</b><span>12 дек · ежемесячно</span></div>
-          <div class="sub-sum">199 ₽</div>
+          <div class="sub-ico">🤖</div>
+          <div class="sub-main"><b>ChatGPT Plus</b><span>28 дек · $20 по курсу</span></div>
+          <div class="sub-sum">1 400 ₽</div>
         </div>
       </div>
 
@@ -216,46 +191,6 @@
         <div class="goal-head"><span>💻 MacBook Pro</span><span class="pct">25%</span></div>
         <div class="goal-nums">45 000 из 180 000 ₽ · осталось 135 000 ₽</div>
         <div class="progress"><i style="width:25%"></i></div>
-      </div>
-    </section>
-
-    <!-- ОПЕРАЦИИ -->
-    <section class="screen" id="s-ops">
-      <h3 class="page-title">Операции <span class="chip">Декабрь ▾</span></h3>
-      <div class="card">
-        <div class="op-day">СЕГОДНЯ</div>
-        <div class="op-row">
-          <div class="sub-ico">🛒</div>
-          <div class="sub-main"><b>Продукты</b><span>Пятёрочка · 14:20</span></div>
-          <div class="op-sum minus">−1 240 ₽</div>
-        </div>
-        <div class="op-row">
-          <div class="sub-ico">☕</div>
-          <div class="sub-main"><b>Кафе</b><span>Капучино · 09:05</span></div>
-          <div class="op-sum minus">−350 ₽</div>
-        </div>
-        <div class="op-day">ВЧЕРА</div>
-        <div class="op-row">
-          <div class="sub-ico">💼</div>
-          <div class="sub-main"><b>Зарплата</b><span>Работа</span></div>
-          <div class="op-sum plus">+96 000 ₽</div>
-        </div>
-        <div class="op-row">
-          <div class="sub-ico">🚕</div>
-          <div class="sub-main"><b>Такси</b><span>Яндекс Go</span></div>
-          <div class="op-sum minus">−620 ₽</div>
-        </div>
-        <div class="op-day">6 ДЕКАБРЯ</div>
-        <div class="op-row">
-          <div class="sub-ico">🔁</div>
-          <div class="sub-main"><b>Подписка</b><span>Netflix · автосписание</span></div>
-          <div class="op-sum minus">−799 ₽</div>
-        </div>
-        <div class="op-row">
-          <div class="sub-ico">💊</div>
-          <div class="sub-main"><b>Аптека</b><span>Ригла</span></div>
-          <div class="op-sum minus">−890 ₽</div>
-        </div>
       </div>
     </section>
 
@@ -274,24 +209,48 @@
           <div class="sub-sum">799 ₽</div>
         </div>
         <div class="sub-row">
-          <div class="sub-ico">☁️</div>
-          <div class="sub-main"><b>iCloud+</b><span>11 дек · 200 ГБ</span></div>
-          <div class="sub-sum">149 ₽</div>
-        </div>
-        <div class="sub-row">
-          <div class="sub-ico">🎵</div>
-          <div class="sub-main"><b>Spotify</b><span>12 дек · Premium</span></div>
-          <div class="sub-sum">199 ₽</div>
-        </div>
-        <div class="sub-row">
           <div class="sub-ico">🟡</div>
-          <div class="sub-main"><b>Яндекс Плюс</b><span>20 дек · годовая выгода</span></div>
+          <div class="sub-main"><b>Яндекс Плюс</b><span>20 дек · ежемесячно</span></div>
           <div class="sub-sum">299 ₽</div>
         </div>
         <div class="sub-row">
           <div class="sub-ico">🤖</div>
           <div class="sub-main"><b>ChatGPT Plus</b><span>28 дек · $20 → по курсу</span></div>
           <div class="sub-sum">1 400 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">☁️</div>
+          <div class="sub-main"><b>iCloud+</b><span>3 янв · 200 ГБ</span></div>
+          <div class="sub-sum">149 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">🎵</div>
+          <div class="sub-main"><b>Spotify</b><span>5 янв · Premium</span></div>
+          <div class="sub-sum">199 ₽</div>
+        </div>
+      </div>
+
+      <div class="section-title">История списаний</div>
+      <div class="card">
+        <div class="sub-row">
+          <div class="sub-ico done">✓</div>
+          <div class="sub-main"><b>Spotify</b><span>5 дек · списано</span></div>
+          <div class="sub-sum">199 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico done">✓</div>
+          <div class="sub-main"><b>iCloud+</b><span>3 дек · списано</span></div>
+          <div class="sub-sum">149 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico done">✓</div>
+          <div class="sub-main"><b>ChatGPT Plus</b><span>28 ноя · списано</span></div>
+          <div class="sub-sum">1 400 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico done">✓</div>
+          <div class="sub-main"><b>Яндекс Плюс</b><span>20 ноя · списано</span></div>
+          <div class="sub-sum">299 ₽</div>
         </div>
       </div>
     </section>
@@ -320,11 +279,11 @@
 
       <div class="section-title">Достижения</div>
       <div class="badges">
-        <div class="badge"><div class="e">🏁</div><div class="t">Первая операция</div></div>
-        <div class="badge"><div class="e">🔥</div><div class="t">Стрик 7 дней</div></div>
+        <div class="badge"><div class="e">🏁</div><div class="t">Первая подписка</div></div>
+        <div class="badge"><div class="e">🧾</div><div class="t">5 подписок</div></div>
         <div class="badge"><div class="e">💪</div><div class="t">25% цели</div></div>
-        <div class="badge"><div class="e">🏆</div><div class="t">50% цели</div></div>
-        <div class="badge locked"><div class="e">💎</div><div class="t">Стрик 30 дней</div></div>
+        <div class="badge locked"><div class="e">🏆</div><div class="t">50% цели</div></div>
+        <div class="badge locked"><div class="e">✂️</div><div class="t">Первая отмена</div></div>
         <div class="badge locked"><div class="e">🌟</div><div class="t">Цель закрыта</div></div>
       </div>
     </section>
@@ -334,32 +293,31 @@
       <h3 class="page-title">Статистика <span class="chip">Декабрь ▾</span></h3>
       <div class="card">
         <div class="donut-wrap">
-          <div class="donut"><div class="center"><b>42 380 ₽</b><span>расходы</span></div></div>
+          <div class="donut"><div class="center"><b>2 846 ₽</b><span>в месяц</span></div></div>
           <div class="legend">
-            <div class="li"><span class="dot" style="background:#34c759"></span>Продукты<b>14 400 ₽</b></div>
-            <div class="li"><span class="dot" style="background:#3390ec"></span>Кафе<b>7 630 ₽</b></div>
-            <div class="li"><span class="dot" style="background:#ff9500"></span>Транспорт<b>5 090 ₽</b></div>
-            <div class="li"><span class="dot" style="background:#bf5af2"></span>Подписки<b>3 390 ₽</b></div>
-            <div class="li"><span class="dot" style="background:#8a8f99"></span>Прочее<b>11 870 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#bf5af2"></span>Работа и AI<b>1 400 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#34c759"></span>Развлечения<b>998 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#ff9500"></span>Экосистемы<b>299 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#3390ec"></span>Облака<b>149 ₽</b></div>
           </div>
         </div>
       </div>
       <div class="card">
-        <div class="hint" style="margin-bottom:10px">Расходы по месяцам</div>
+        <div class="hint" style="margin-bottom:10px">Списания по месяцам</div>
         <div class="bars">
           <div class="col"><div class="bar" style="height:55%"><i></i></div><span>Июл</span></div>
-          <div class="col"><div class="bar" style="height:70%"><i></i></div><span>Авг</span></div>
-          <div class="col"><div class="bar" style="height:48%"><i></i></div><span>Сен</span></div>
-          <div class="col"><div class="bar" style="height:82%"><i></i></div><span>Окт</span></div>
-          <div class="col"><div class="bar" style="height:64%"><i></i></div><span>Ноя</span></div>
-          <div class="col"><div class="bar" style="height:40%"><i></i></div><span>Дек</span></div>
+          <div class="col"><div class="bar" style="height:55%"><i></i></div><span>Авг</span></div>
+          <div class="col"><div class="bar" style="height:70%"><i></i></div><span>Сен</span></div>
+          <div class="col"><div class="bar" style="height:70%"><i></i></div><span>Окт</span></div>
+          <div class="col"><div class="bar" style="height:88%"><i></i></div><span>Ноя</span></div>
+          <div class="col"><div class="bar" style="height:12%"><i></i></div><span>Дек</span></div>
         </div>
       </div>
       <div class="card tip-card">
         <div class="e">💡</div>
         <div>
-          <b style="font-size:14px">Подписки — 8% расходов</b>
-          <div class="hint">2 846 ₽/мес · 34 152 ₽ в год. Проверь, все ли нужны</div>
+          <b style="font-size:14px">34 152 ₽ в год на подписки</b>
+          <div class="hint">Подписки подорожали на 340 ₽ с сентября. Проверь, все ли нужны</div>
         </div>
       </div>
     </section>
@@ -367,7 +325,6 @@
     <button class="fab" title="Добавить">+</button>
     <nav class="tabbar">
       <button class="active" data-s="s-home"><span class="i">🏠</span>Главная</button>
-      <button data-s="s-ops"><span class="i">📒</span>Операции</button>
       <button data-s="s-subs"><span class="i">🔁</span>Подписки</button>
       <button data-s="s-goals"><span class="i">🎯</span>Цели</button>
       <button data-s="s-stats"><span class="i">📊</span>Статистика</button>
