@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minty — дизайн-макет</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Roboto, 'Segoe UI', sans-serif;
+    background: #2a2d33;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 12px 48px;
+    color: #f2f3f5;
+  }
+  .page-head { text-align: center; margin-bottom: 20px; }
+  .page-head h1 { font-size: 22px; font-weight: 700; }
+  .page-head p { color: #9aa0aa; font-size: 13px; margin-top: 4px; }
+  .theme-toggle { display: inline-flex; gap: 6px; margin-top: 12px; background: #1b1e24; border-radius: 999px; padding: 4px; }
+  .theme-toggle button {
+    border: 0; padding: 7px 18px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: transparent; color: #9aa0aa; cursor: pointer;
+  }
+  .theme-toggle button.active { background: #4d9fff; color: #fff; }
+
+  .phone {
+    width: 375px; height: 780px; border-radius: 40px; overflow: hidden; position: relative;
+    box-shadow: 0 24px 64px rgba(0,0,0,.5), 0 0 0 10px #14161a;
+  }
+  .phone[data-theme="light"] {
+    --bg: #f2f3f5; --card: #ffffff; --text: #101114; --hint: #8a8f99;
+    --sep: rgba(0,0,0,.07); --accent: #3390ec; --accent-soft: rgba(51,144,236,.12);
+  }
+  .phone[data-theme="dark"] {
+    --bg: #0e1013; --card: #1b1e24; --text: #f2f3f5; --hint: #7d8390;
+    --sep: rgba(255,255,255,.08); --accent: #4d9fff; --accent-soft: rgba(77,159,255,.16);
+  }
+  .phone { background: var(--bg); color: var(--text); }
+  .phone { --income: #34c759; --expense: #ff453a; --streak: #ff9500; }
+
+  .screen { position: absolute; inset: 0; bottom: 64px; overflow-y: auto; display: none; padding: 18px 14px 90px; }
+  .screen.active { display: block; }
+  .screen::-webkit-scrollbar { display: none; }
+
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+  .hint { color: var(--hint); font-size: 12px; }
+  .section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--hint); margin: 18px 4px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .section-title .more { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: none; letter-spacing: 0; }
+
+  /* Главная */
+  .greet { display: flex; justify-content: space-between; align-items: center; margin: 4px 4px 14px; }
+  .greet h2 { font-size: 20px; font-weight: 700; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; }
+  .balance-card { background: linear-gradient(135deg, #3390ec, #30b0c7); color: #fff; }
+  .balance-card .hint { color: rgba(255,255,255,.75); }
+  .balance-sum { font-size: 34px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -.5px; }
+  .balance-fx { font-size: 12px; color: rgba(255,255,255,.8); margin-bottom: 12px; }
+  .balance-row { display: flex; gap: 8px; }
+  .balance-pill { flex: 1; background: rgba(255,255,255,.16); border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
+  .streak-card { display: flex; gap: 14px; align-items: center; }
+  .streak-fire { font-size: 30px; }
+  .streak-info { flex: 1; }
+  .streak-info b { font-size: 15px; }
+  .week { display: flex; gap: 5px; margin-top: 8px; }
+  .week i { width: 20px; height: 20px; border-radius: 50%; background: var(--sep); font-size: 9px; font-style: normal; display: flex; align-items: center; justify-content: center; color: var(--hint); }
+  .week i.done { background: var(--streak); color: #fff; }
+  .sub-row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--sep); }
+  .sub-row:last-child { border-bottom: 0; }
+  .sub-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0; }
+  .sub-main { flex: 1; min-width: 0; }
+  .sub-main b { font-size: 14px; display: block; }
+  .sub-main span { font-size: 12px; color: var(--hint); }
+  .sub-sum { font-weight: 700; font-size: 14px; text-align: right; }
+  .badge-soon { display: inline-block; background: rgba(255,149,0,.15); color: var(--streak); border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 700; margin-left: 6px; }
+  .goal-head { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 3px; }
+  .goal-head .pct { color: var(--income); }
+  .goal-nums { font-size: 12px; color: var(--hint); margin-bottom: 8px; }
+  .progress { height: 10px; border-radius: 999px; background: var(--sep); overflow: hidden; }
+  .progress i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #34c759, #30b0c7); }
+
+  /* Операции */
+  .screen h3.page-title { font-size: 22px; font-weight: 800; margin: 4px 4px 12px; display: flex; justify-content: space-between; align-items: center; }
+  .op-day { font-size: 12px; font-weight: 700; color: var(--hint); margin: 14px 4px 4px; }
+  .op-row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--sep); }
+  .op-row:last-child { border-bottom: 0; }
+  .op-sum { font-weight: 700; font-size: 14px; }
+  .op-sum.plus { color: var(--income); }
+  .op-sum.minus { color: var(--text); }
+
+  /* Подписки */
+  .month-total { text-align: center; padding: 20px 16px; }
+  .month-total .sum { font-size: 30px; font-weight: 800; margin: 4px 0; }
+
+  /* Цели */
+  .goal-big .goal-head { font-size: 15px; }
+  .goal-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { flex: 1; border: 0; border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-ghost { background: var(--accent-soft); color: var(--accent); }
+  .badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .badge { background: var(--card); border-radius: 14px; padding: 14px 8px; text-align: center; }
+  .badge .e { font-size: 24px; }
+  .badge .t { font-size: 10px; font-weight: 700; margin-top: 6px; line-height: 1.3; }
+  .badge.locked { opacity: .38; filter: grayscale(1); }
+
+  /* Статистика */
+  .donut-wrap { display: flex; align-items: center; gap: 18px; }
+  .donut { width: 140px; height: 140px; border-radius: 50%; flex-shrink: 0; position: relative;
+    background: conic-gradient(#34c759 0 34%, #3390ec 34% 52%, #ff9500 52% 64%, #bf5af2 64% 72%, #8a8f99 72% 100%); }
+  .donut::after { content: ""; position: absolute; inset: 24px; border-radius: 50%; background: var(--card); }
+  .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1; }
+  .donut .center b { font-size: 16px; }
+  .donut .center span { font-size: 10px; color: var(--hint); }
+  .legend { flex: 1; }
+  .legend .li { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0; }
+  .legend .dot { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+  .legend .li b { margin-left: auto; }
+  .bars { display: flex; align-items: flex-end; gap: 10px; height: 110px; padding: 4px 6px 0; }
+  .bars .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+  .bars .bar { width: 100%; border-radius: 6px 6px 3px 3px; background: var(--accent-soft); position: relative; }
+  .bars .bar i { position: absolute; inset: 0; border-radius: 6px 6px 3px 3px; background: var(--accent); opacity: .85; }
+  .bars .col span { font-size: 10px; color: var(--hint); }
+  .tip-card { display: flex; gap: 12px; align-items: center; }
+  .tip-card .e { font-size: 24px; }
+
+  /* Таббар и FAB */
+  .tabbar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 64px; z-index: 5;
+    background: var(--card); border-top: 1px solid var(--sep);
+    display: flex;
+  }
+  .tabbar button {
+    flex: 1; border: 0; background: none; cursor: pointer; color: var(--hint);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-size: 9px; font-weight: 600;
+  }
+  .tabbar button .i { font-size: 19px; }
+  .tabbar button.active { color: var(--accent); }
+  .fab {
+    position: absolute; right: 16px; bottom: 80px; z-index: 6;
+    width: 54px; height: 54px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 28px; font-weight: 300; line-height: 1;
+    box-shadow: 0 8px 20px rgba(51,144,236,.4);
+  }
+</style>
+</head>
+<body>
+  <div class="page-head">
+    <h1>Minty — дизайн-макет</h1>
+    <p>5 экранов · геймификация · тема Telegram</p>
+    <div class="theme-toggle">
+      <button data-t="light">Светлая</button>
+      <button data-t="dark" class="active">Тёмная</button>
+    </div>
+  </div>
+
+  <div class="phone" data-theme="dark" id="phone">
+
+    <!-- ГЛАВНАЯ -->
+    <section class="screen active" id="s-home">
+      <div class="greet">
+        <h2>Привет, Алекс 👋</h2>
+        <span class="chip">⭐ Ур. 4 · Экономист</span>
+      </div>
+
+      <div class="card balance-card">
+        <div class="hint">Общий баланс</div>
+        <div class="balance-sum">184 250 ₽</div>
+        <div class="balance-fx">≈ $2 030 · 1 850 € по курсу ЦБ</div>
+        <div class="balance-row">
+          <div class="balance-pill">↑ +96 000 ₽ доход</div>
+          <div class="balance-pill">↓ −42 380 ₽ расход</div>
+        </div>
+      </div>
+
+      <div class="card streak-card">
+        <div class="streak-fire">🔥</div>
+        <div class="streak-info">
+          <b>12 дней подряд</b>
+          <div class="hint">ведёшь учёт · до достижения «2 недели» — 2 дня</div>
+          <div class="week">
+            <i class="done">пн</i><i class="done">вт</i><i class="done">ср</i><i class="done">чт</i><i class="done">пт</i><i class="done">сб</i><i>вс</i>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-title">Ближайшие списания <span class="more">Все →</span></div>
+      <div class="card">
+        <div class="sub-row">
+          <div class="sub-ico">🎬</div>
+          <div class="sub-main"><b>Netflix<span class="badge-soon">завтра</span></b><span>9 дек · ежемесячно</span></div>
+          <div class="sub-sum">799 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">☁️</div>
+          <div class="sub-main"><b>iCloud+</b><span>11 дек · ежемесячно</span></div>
+          <div class="sub-sum">149 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">🎵</div>
+          <div class="sub-main"><b>Spotify</b><span>12 дек · ежемесячно</span></div>
+          <div class="sub-sum">199 ₽</div>
+        </div>
+      </div>
+
+      <div class="section-title">Цели <span class="more">Все →</span></div>
+      <div class="card">
+        <div class="goal-head"><span>✈️ Отпуск в Турции</span><span class="pct">60%</span></div>
+        <div class="goal-nums">120 000 из 200 000 ₽ · осталось 80 000 ₽</div>
+        <div class="progress"><i style="width:60%"></i></div>
+      </div>
+      <div class="card">
+        <div class="goal-head"><span>💻 MacBook Pro</span><span class="pct">25%</span></div>
+        <div class="goal-nums">45 000 из 180 000 ₽ · осталось 135 000 ₽</div>
+        <div class="progress"><i style="width:25%"></i></div>
+      </div>
+    </section>
+
+    <!-- ОПЕРАЦИИ -->
+    <section class="screen" id="s-ops">
+      <h3 class="page-title">Операции <span class="chip">Декабрь ▾</span></h3>
+      <div class="card">
+        <div class="op-day">СЕГОДНЯ</div>
+        <div class="op-row">
+          <div class="sub-ico">🛒</div>
+          <div class="sub-main"><b>Продукты</b><span>Пятёрочка · 14:20</span></div>
+          <div class="op-sum minus">−1 240 ₽</div>
+        </div>
+        <div class="op-row">
+          <div class="sub-ico">☕</div>
+          <div class="sub-main"><b>Кафе</b><span>Капучино · 09:05</span></div>
+          <div class="op-sum minus">−350 ₽</div>
+        </div>
+        <div class="op-day">ВЧЕРА</div>
+        <div class="op-row">
+          <div class="sub-ico">💼</div>
+          <div class="sub-main"><b>Зарплата</b><span>Работа</span></div>
+          <div class="op-sum plus">+96 000 ₽</div>
+        </div>
+        <div class="op-row">
+          <div class="sub-ico">🚕</div>
+          <div class="sub-main"><b>Такси</b><span>Яндекс Go</span></div>
+          <div class="op-sum minus">−620 ₽</div>
+        </div>
+        <div class="op-day">6 ДЕКАБРЯ</div>
+        <div class="op-row">
+          <div class="sub-ico">🔁</div>
+          <div class="sub-main"><b>Подписка</b><span>Netflix · автосписание</span></div>
+          <div class="op-sum minus">−799 ₽</div>
+        </div>
+        <div class="op-row">
+          <div class="sub-ico">💊</div>
+          <div class="sub-main"><b>Аптека</b><span>Ригла</span></div>
+          <div class="op-sum minus">−890 ₽</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ПОДПИСКИ -->
+    <section class="screen" id="s-subs">
+      <h3 class="page-title">Подписки</h3>
+      <div class="card month-total">
+        <div class="hint">Уходит на подписки в месяц</div>
+        <div class="sum">2 846 ₽</div>
+        <div class="hint">5 активных · ближайшее списание завтра</div>
+      </div>
+      <div class="card">
+        <div class="sub-row">
+          <div class="sub-ico">🎬</div>
+          <div class="sub-main"><b>Netflix<span class="badge-soon">завтра</span></b><span>9 дек · напомнить за 1 день</span></div>
+          <div class="sub-sum">799 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">☁️</div>
+          <div class="sub-main"><b>iCloud+</b><span>11 дек · 200 ГБ</span></div>
+          <div class="sub-sum">149 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">🎵</div>
+          <div class="sub-main"><b>Spotify</b><span>12 дек · Premium</span></div>
+          <div class="sub-sum">199 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">🟡</div>
+          <div class="sub-main"><b>Яндекс Плюс</b><span>20 дек · годовая выгода</span></div>
+          <div class="sub-sum">299 ₽</div>
+        </div>
+        <div class="sub-row">
+          <div class="sub-ico">🤖</div>
+          <div class="sub-main"><b>ChatGPT Plus</b><span>28 дек · $20 → по курсу</span></div>
+          <div class="sub-sum">1 400 ₽</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЦЕЛИ -->
+    <section class="screen" id="s-goals">
+      <h3 class="page-title">Цели</h3>
+      <div class="card goal-big">
+        <div class="goal-head"><span>✈️ Отпуск в Турции</span><span class="pct">60%</span></div>
+        <div class="goal-nums">120 000 из 200 000 ₽ · до 15 июня · осталось 80 000 ₽</div>
+        <div class="progress"><i style="width:60%"></i></div>
+        <div class="goal-actions">
+          <button class="btn btn-primary">Пополнить</button>
+          <button class="btn btn-ghost">Детали</button>
+        </div>
+      </div>
+      <div class="card goal-big">
+        <div class="goal-head"><span>💻 MacBook Pro</span><span class="pct">25%</span></div>
+        <div class="goal-nums">45 000 из 180 000 ₽ · без срока · осталось 135 000 ₽</div>
+        <div class="progress"><i style="width:25%"></i></div>
+        <div class="goal-actions">
+          <button class="btn btn-primary">Пополнить</button>
+          <button class="btn btn-ghost">Детали</button>
+        </div>
+      </div>
+
+      <div class="section-title">Достижения</div>
+      <div class="badges">
+        <div class="badge"><div class="e">🏁</div><div class="t">Первая операция</div></div>
+        <div class="badge"><div class="e">🔥</div><div class="t">Стрик 7 дней</div></div>
+        <div class="badge"><div class="e">💪</div><div class="t">25% цели</div></div>
+        <div class="badge"><div class="e">🏆</div><div class="t">50% цели</div></div>
+        <div class="badge locked"><div class="e">💎</div><div class="t">Стрик 30 дней</div></div>
+        <div class="badge locked"><div class="e">🌟</div><div class="t">Цель закрыта</div></div>
+      </div>
+    </section>
+
+    <!-- СТАТИСТИКА -->
+    <section class="screen" id="s-stats">
+      <h3 class="page-title">Статистика <span class="chip">Декабрь ▾</span></h3>
+      <div class="card">
+        <div class="donut-wrap">
+          <div class="donut"><div class="center"><b>42 380 ₽</b><span>расходы</span></div></div>
+          <div class="legend">
+            <div class="li"><span class="dot" style="background:#34c759"></span>Продукты<b>14 400 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#3390ec"></span>Кафе<b>7 630 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#ff9500"></span>Транспорт<b>5 090 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#bf5af2"></span>Подписки<b>3 390 ₽</b></div>
+            <div class="li"><span class="dot" style="background:#8a8f99"></span>Прочее<b>11 870 ₽</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="hint" style="margin-bottom:10px">Расходы по месяцам</div>
+        <div class="bars">
+          <div class="col"><div class="bar" style="height:55%"><i></i></div><span>Июл</span></div>
+          <div class="col"><div class="bar" style="height:70%"><i></i></div><span>Авг</span></div>
+          <div class="col"><div class="bar" style="height:48%"><i></i></div><span>Сен</span></div>
+          <div class="col"><div class="bar" style="height:82%"><i></i></div><span>Окт</span></div>
+          <div class="col"><div class="bar" style="height:64%"><i></i></div><span>Ноя</span></div>
+          <div class="col"><div class="bar" style="height:40%"><i></i></div><span>Дек</span></div>
+        </div>
+      </div>
+      <div class="card tip-card">
+        <div class="e">💡</div>
+        <div>
+          <b style="font-size:14px">Подписки — 8% расходов</b>
+          <div class="hint">2 846 ₽/мес · 34 152 ₽ в год. Проверь, все ли нужны</div>
+        </div>
+      </div>
+    </section>
+
+    <button class="fab" title="Добавить">+</button>
+    <nav class="tabbar">
+      <button class="active" data-s="s-home"><span class="i">🏠</span>Главная</button>
+      <button data-s="s-ops"><span class="i">📒</span>Операции</button>
+      <button data-s="s-subs"><span class="i">🔁</span>Подписки</button>
+      <button data-s="s-goals"><span class="i">🎯</span>Цели</button>
+      <button data-s="s-stats"><span class="i">📊</span>Статистика</button>
+    </nav>
+  </div>
+
+<script>
+  const tabs = document.querySelectorAll('.tabbar button');
+  tabs.forEach(btn => btn.addEventListener('click', () => {
+    tabs.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(btn.dataset.s).classList.add('active');
+  }));
+
+  const themeBtns = document.querySelectorAll('.theme-toggle button');
+  themeBtns.forEach(btn => btn.addEventListener('click', () => {
+    themeBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('phone').dataset.theme = btn.dataset.t;
+  }));
+</script>
+</body>
+</html>
