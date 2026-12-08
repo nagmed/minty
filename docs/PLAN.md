@@ -9,7 +9,7 @@
 
 - [x] git init, .gitignore, README
 - [x] AGENTS.md, docs/PLAN.md, docs/HANDOFF.md, docs/DESIGN.md
-- [x] Дизайн-макет `design/mockup.html` (4 экрана, светлая/тёмная тема, геймификация)
+- [x] Дизайн-макет `design/mockup.html` (5 экранов, светлая/тёмная тема, геймификация)
 - [x] Репозиторий на GitHub, первый push
 
 ## Этап 1 — Каркас монорепо
