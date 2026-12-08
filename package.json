@@ -1,0 +1,25 @@
+{
+  "name": "minty",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "bot",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,green \"npm run dev -w @minty/server\" \"npm run dev -w @minty/web\"",
+    "build": "npm run build -w @minty/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @minty/server"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3"
+  }
+}

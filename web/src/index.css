@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+
+/* Токены Minty (docs/DESIGN.md). Внутри Telegram --tg-theme-* подставляет клиент,
+   вне Telegram — фолбэки + системная тёмная тема. */
+:root {
+  --bg: var(--tg-theme-bg-color, #f2f3f5);
+  --card: var(--tg-theme-secondary-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #101114);
+  --hint: var(--tg-theme-hint-color, #8a8f99);
+  --accent: var(--tg-theme-button-color, #3390ec);
+  --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  --accent-soft: rgba(51, 144, 236, 0.12);
+  --sep: rgba(0, 0, 0, 0.07);
+  --ok: #34c759;
+  --warn: #ff9500;
+  --danger: #ff453a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--tg-theme-bg-color, #0e1013);
+    --card: var(--tg-theme-secondary-bg-color, #1b1e24);
+    --text: var(--tg-theme-text-color, #f2f3f5);
+    --hint: var(--tg-theme-hint-color, #7d8390);
+    --accent: var(--tg-theme-button-color, #4d9fff);
+    --accent-soft: rgba(77, 159, 255, 0.16);
+    --sep: rgba(255, 255, 255, 0.08);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-text: var(--text);
+  --color-hint: var(--hint);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-sep: var(--sep);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Roboto, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}

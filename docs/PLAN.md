@@ -14,11 +14,11 @@
 
 ## Этап 1 — Каркас монорепо
 
-- [ ] npm workspaces: `server`, `bot`, `web`, `shared`
-- [ ] server: Fastify + `/health`, Prisma + SQLite (модель User), `.env.example`
-- [ ] web: Vite + React + Tailwind; web-shell: нижние табы из манифестов модулей (`import.meta.glob`), тема Telegram (CSS-переменные, светлая/тёмная)
-- [ ] shared: базовые типы (User, Currency)
-- [ ] Экраны-заглушки модулей (пустые, рендерятся из манифестов)
+- [x] npm workspaces: `server`, `bot`, `web`, `shared`
+- [x] server: Fastify + `/health`, Prisma + SQLite (модель User), `.env.example`
+- [x] web: Vite + React + Tailwind; web-shell: нижние табы из манифестов модулей (`import.meta.glob`), тема Telegram (CSS-переменные, светлая/тёмная)
+- [x] shared: базовые типы (User, Currency)
+- [x] Экраны-заглушки модулей (пустые, рендерятся из манифестов)
 - Проверка: `npm run dev` поднимает server и web; табы переключаются; `/health` отвечает 200
 
 ## Этап 2 — Бот и авторизация

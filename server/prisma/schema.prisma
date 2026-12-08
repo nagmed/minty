@@ -1,0 +1,20 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id         Int      @id @default(autoincrement())
+  telegramId BigInt   @unique
+  username   String?
+  firstName  String
+  lastName   String?
+  currency   String   @default("RUB")
+  timezone   String   @default("Europe/Moscow")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
