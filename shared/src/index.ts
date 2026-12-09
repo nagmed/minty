@@ -310,3 +310,68 @@ export interface GamificationProgress {
   level: number;
   levelName: string;
 }
+
+// ---------------------------------------------------------------------------
+// Статистика (этап 5): агрегации по истории списаний, без конвертации валют
+// ---------------------------------------------------------------------------
+
+/** Доля категории в донате за период. */
+export interface StatsCategorySlice {
+  category: SubscriptionCategory;
+  label: string;
+  icon: string;
+  /** Сумма списаний за период, копейки. */
+  total: number;
+  /** Доля от итога периода, 0..1. */
+  share: number;
+}
+
+/** Итог списаний месяца из истории. */
+export interface StatsMonthSlice {
+  /** Месяц, YYYY-MM. */
+  month: string;
+  /** Короткая подпись: «дек». */
+  label: string;
+  /** Списано за месяц в валюте пользователя, копейки. */
+  total: number;
+}
+
+/** Один случай подорожания в периоде. */
+export interface StatsPriceIncrease {
+  subscriptionId: number;
+  name: string;
+  category: SubscriptionCategory;
+  /** Дата списания с новой ценой, YYYY-MM-DD. */
+  chargedAt: DateDay;
+  /** Предыдущая сумма, копейки. */
+  from: number;
+  /** Новая сумма, копейки. */
+  to: number;
+  /** Дельта to - from, копейки. */
+  diff: number;
+}
+
+/**
+ * GET /api/stats?period=YYYY|all — сводки считаются только по списаниям
+ * в валюте пользователя; конвертации нет (этап 6).
+ */
+export interface StatsResponse {
+  /** Запрошенный период: год «2026» или «all». */
+  period: string;
+  /** Валюта пользователя, в которой посчитаны суммы. */
+  currency: Currency;
+  /** Итог списаний периода в валюте пользователя, копейки. */
+  total: number;
+  /** Списания за период по категориям, по убыванию суммы. */
+  categories: StatsCategorySlice[];
+  /** Итоги списаний по месяцам истории в периоде, от старых к новым. */
+  months: StatsMonthSlice[];
+  /** Инсайт «в год»: нормализация периодов активных подписок, копейки. */
+  yearlyTotal: number;
+  /** Случаев подорожания в периоде. */
+  increasesCount: number;
+  /** Сумма дельт подорожаний (было → стало), копейки. */
+  increasesTotal: number;
+  /** Подорожания в периоде, новые первыми. */
+  increases: StatsPriceIncrease[];
+}

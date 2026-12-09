@@ -125,6 +125,11 @@ export function formatDayShort(day: DateDay): string {
   return p ? `${p.d} ${MONTHS_SHORT[p.m - 1]}` : day;
 }
 
+/** Короткое имя месяца по номеру: 12 → «дек». */
+export function monthShort(m: number): string {
+  return MONTHS_SHORT[m - 1] ?? '';
+}
+
 const MONTHS_GEN = [
   'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
   'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
