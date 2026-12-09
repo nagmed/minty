@@ -20,6 +20,12 @@ export interface User {
   timezone: string;
 }
 
+/** PATCH /api/me — обе части опциональны, но хотя бы одна обязательна. */
+export interface UpdateMeRequest {
+  currency?: Currency;
+  timezone?: string;
+}
+
 export interface HealthResponse {
   status: 'ok';
   uptime: number;
