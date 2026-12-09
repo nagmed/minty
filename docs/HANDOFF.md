@@ -41,6 +41,7 @@
 - **Секреты (этап 2):** единая точка — `server/.env` (`BOT_TOKEN`, `WEBAPP_URL`); бот читает его напрямую (`dotenv` с путём `../../server/.env`), фейковых юзеров в dev нет — вне Telegram чёткий 401
 - **Web API (этап 2):** единая точка — `web/src/core/api.ts` (заголовок + JSON + `ApiError`); initData — `retrieveRawInitData()` из `@telegram-apps/sdk`
 - **Vite dev (этап 2):** `server.allowedHosts: true` — туннели дают новый домен при каждом запуске
+- **Проверка на устройстве (этап 2):** на телефон отдаём production-сборку (`npm run build -w @minty/web` + `npm run preview -w @minty/web`, превью на том же :5173 с прокси /api) — dev-сервер Vite тянет ~150 запросов, бесплатные туннели это не вывозят (загрузка зависает на середине)
 - `shared` экспортирует TS-исходники (`exports: ./src/index.ts`) — сборка пакета не нужна, tsx и Vite компилируют на лету
 - Модульность: контракт в `AGENTS.md`; ядро не меняем при добавлении модулей (кроме реестра и схемы БД)
 - Валюты: мультивалюта, базовая — RUB; курсы frankfurter.app + ручной override (этап 6)
@@ -51,8 +52,10 @@
 ```bash
 npm install && cp server/.env.example server/.env   # вписать BOT_TOKEN, WEBAPP_URL
 npm run db:migrate
-npm run dev                  # server :3000 + web :5173
-npm run dev -w @minty/bot    # бот, отдельный терминал
+npm run dev                  # server :3000 + web :5173 (браузер)
+npm run build -w @minty/web && npm run preview -w @minty/web   # :5173 для туннеля/телефона
+ssh -R 80:localhost:5173 serveo.net                            # туннель; URL → WEBAPP_URL
+npm run dev -w @minty/bot      # бот, отдельный терминал
 ```
 
 - `curl localhost:3000/health` → `{"status":"ok",...}` (200)
@@ -64,4 +67,4 @@ npm run dev -w @minty/bot    # бот, отдельный терминал
 ## Открытые вопросы / нужно от пользователя
 
 - Домен, направленный на VPS — понадобится на этапе 7
-- Туннель на этой машине: `cloudflared` падает (Go-DNS читает пустой `/etc/resolv.conf` и стучится в `[::1]:53`) — используем `ssh -R 80:localhost:5173 nokey@localhost.run`; если DNS починится, можно вернуться к cloudflared
+- Туннель на этой машине: `cloudflared` падает (Go-DNS читает пустой `/etc/resolv.conf` и стучится в `[::1]:53`); `localhost.run` на бесплатном тарифе жёстко троттлит (бандл 280 КБ не докачивается). Рабочая связка: **serveo** (`ssh -R 80:localhost:5173 serveo.net`) + `vite preview` production-сборки. Если DNS починится — можно вернуться к cloudflared

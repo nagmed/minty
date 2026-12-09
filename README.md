@@ -26,17 +26,23 @@ npm run db:migrate          # Prisma: создать/обновить SQLite-б�
 
 ### Бот и туннель (dev)
 
-Mini App открывается Telegram только по HTTPS, поэтому локально нужен туннель на веб-сервер:
+Mini App открывается Telegram только по HTTPS, поэтому локально нужен туннель. На устройство отдаём **production-сборку через превью**: dev-сервер Vite делает ~150 запросов модулей, бесплатные туннели их не тянут (загрузка виснет на середине).
 
 ```bash
-cloudflared tunnel --url http://localhost:5173
-# альтернатива без установки: ssh -R 80:localhost:5173 nokey@localhost.run
+npm run build -w @minty/web      # собрать бандл
+npm run preview -w @minty/web    # отдать его на :5173 (прокси /api → server)
 ```
 
-Полученный `https://…` URL вписать в `WEBAPP_URL` в `server/.env` (у бесплатных туннелей он меняется при каждом перезапуске). Далее:
+```bash
+ssh -R 80:localhost:5173 serveo.net
+# альтернатива: cloudflared tunnel --url http://localhost:5173
+# (на некоторых машинах cloudflared падает из-за Go-DNS — тогда serveo/localhost.run)
+```
+
+Полученный `https://…` URL вписать в `WEBAPP_URL` в `server/.env` (домен меняется при перезапуске туннеля — тогда обновить URL и перезапустить бота). Далее:
 
 ```bash
-npm run dev                 # server (localhost:3000) + web (localhost:5173)
+npm run dev                 # server (localhost:3000) + web (localhost:5173) — работа в браузере
 npm run dev -w @minty/bot   # бот в отдельном терминале (long polling)
 ```
 
