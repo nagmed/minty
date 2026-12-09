@@ -219,3 +219,94 @@ export interface SubscriptionsCalendarResponse {
   days: SubscriptionsCalendarDay[];
   charges: CalendarChargeEntry[];
 }
+
+// ---------------------------------------------------------------------------
+// Цели (этап 4)
+// ---------------------------------------------------------------------------
+
+export type GoalStatus = 'active' | 'closed';
+
+export interface Goal {
+  id: number;
+  name: string;
+  /** Эмодзи-иконка. */
+  icon: string;
+  /** Целевая сумма в целых копейках/центах. */
+  amount: number;
+  /** Накоплено (сумма пополнений), копейки. Может превышать amount — UI клампит до 100%. */
+  saved: number;
+  /** Валюта пользователя на момент создания цели; конвертации нет. */
+  currency: Currency;
+  /** Дедлайн, YYYY-MM-DD; null — без срока. */
+  deadline: DateDay | null;
+  status: GoalStatus;
+  createdAt: string;
+}
+
+export interface GoalDeposit {
+  id: number;
+  goalId: number;
+  /** Сумма пополнения, копейки. */
+  amount: number;
+  createdAt: string;
+}
+
+export interface GoalListResponse {
+  /** Активные цели (по дате создания), затем закрытые (по дате закрытия). */
+  items: Goal[];
+}
+
+export interface GoalDetailResponse {
+  item: Goal;
+  /** История пополнений, новые первыми. */
+  deposits: GoalDeposit[];
+}
+
+/** POST /api/goals — валюта берётся из профиля пользователя. */
+export interface CreateGoalRequest {
+  name: string;
+  icon: string;
+  /** Целевая сумма, целые копейки (>= 1). */
+  amount: number;
+  /** YYYY-MM-DD; null/отсутствует — без срока. */
+  deadline?: DateDay | null;
+}
+
+export type UpdateGoalRequest = Partial<CreateGoalRequest>;
+
+/** POST /api/goals/:id/deposits */
+export interface AddGoalDepositRequest {
+  /** Сумма пополнения, целые копейки (>= 1). */
+  amount: number;
+}
+
+/** Ответ эндпоинта пополнения: обновлённая цель + начисленный XP за пополнение. */
+export interface GoalDepositResponse {
+  item: Goal;
+  xpAwarded: number;
+}
+
+// ---------------------------------------------------------------------------
+// Геймификация (этап 4): XP и уровни — правила в docs/DESIGN.md
+// ---------------------------------------------------------------------------
+
+export const XP_REWARDS = {
+  /** Добавленная подписка. */
+  subscription_added: 15,
+  /** Отменённая (удалённая) подписка. */
+  subscription_cancelled: 30,
+  /** Пополнение цели. */
+  goal_deposit: 25,
+  /** Цель закрыта (100% пополнений). */
+  goal_completed: 200,
+} as const;
+
+export type GamificationEventType = keyof typeof XP_REWARDS;
+
+/** GET /api/gamification/progress — для чипа уровня. */
+export interface GamificationProgress {
+  /** Баланс XP (сумма начислений). */
+  xp: number;
+  level: number;
+  levelName: string;
+}

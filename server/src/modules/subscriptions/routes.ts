@@ -28,6 +28,7 @@ import {
   type UpcomingCharge,
 } from '@minty/shared';
 import { prisma } from '../../db';
+import { awardXp } from '../gamification/service';
 
 type SubscriptionWithCharges = PrismaSubscription & { charges: PrismaCharge[] };
 
@@ -193,6 +194,7 @@ export default async function routes(app: FastifyInstance) {
         },
         include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
       });
+      await awardXp(req.user.id, 'subscription_added'); // +15 XP (docs/DESIGN.md)
       return reply.code(201).send(toShared(created, req.user.timezone));
     },
   );
@@ -381,6 +383,7 @@ export default async function routes(app: FastifyInstance) {
     });
     if (!existing) return reply.code(404).send({ error: 'not_found' });
     await prisma.subscription.delete({ where: { id: existing.id } });
+    await awardXp(req.user.id, 'subscription_cancelled'); // +30 XP (docs/DESIGN.md)
     return reply.code(204).send();
   });
 }

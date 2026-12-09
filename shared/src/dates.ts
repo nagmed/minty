@@ -125,6 +125,17 @@ export function formatDayShort(day: DateDay): string {
   return p ? `${p.d} ${MONTHS_SHORT[p.m - 1]}` : day;
 }
 
+const MONTHS_GEN = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+/** «15 июня» из YYYY-MM-DD (родительный падеж — для дедлайнов целей). */
+export function formatDayGenitive(day: DateDay): string {
+  const p = parseDay(day);
+  return p ? `${p.d} ${MONTHS_GEN[p.m - 1]}` : day;
+}
+
 /** «Декабрь 2026» для заголовка календаря. */
 export function formatMonthTitle(y: number, m: number): string {
   return `${MONTHS_NOM[m - 1]} ${y}`;

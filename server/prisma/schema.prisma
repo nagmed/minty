@@ -18,6 +18,8 @@ model User {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   subscriptions Subscription[]
+  goals         Goal[]
+  xpEvents      GamificationEvent[]
 }
 
 // Модуль «Подписки»: таблицы с префиксом subscriptions_ (контракт в AGENTS.md).
@@ -59,4 +61,57 @@ model SubscriptionCharge {
   @@unique([subscriptionId, chargedAt])
   @@index([chargedAt])
   @@map("subscriptions_charge")
+}
+
+// Модуль «Цели»: таблицы с префиксом goals_ (контракт в AGENTS.md).
+// Цель в валюте пользователя, без конвертации; прогресс = сумма пополнений.
+model Goal {
+  id        Int           @id @default(autoincrement())
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// Эмодзи-иконка цели.
+  icon      String        @default("🎯")
+  /// Целевая сумма в целых копейках/центах.
+  amount    Int
+  currency  String        @default("RUB")
+  /// UTC-момент полуночи локального дня дедлайна (как даты списаний); null — без срока.
+  deadline  DateTime?
+  /// active | closed. Закрывается при достижении суммы пополнениями (100%).
+  status    String        @default("active")
+  closedAt  DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  deposits  GoalDeposit[]
+
+  @@index([userId])
+  @@map("goals_goal")
+}
+
+model GoalDeposit {
+  id        Int      @id @default(autoincrement())
+  goalId    Int
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  /// Сумма пополнения в целых копейках/центах.
+  amount    Int
+  createdAt DateTime @default(now())
+
+  @@index([goalId])
+  @@map("goals_deposit")
+}
+
+// Подмодуль «Геймификация»: журнал начислений XP (таблицы с префиксом gamification_).
+// Баланс XP = сумма событий; уровень выводится формулой (docs/DESIGN.md).
+model GamificationEvent {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// subscription_added | subscription_cancelled | goal_deposit | goal_completed
+  type      String
+  /// Начислено XP (положительное целое).
+  xp        Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("gamification_event")
 }
