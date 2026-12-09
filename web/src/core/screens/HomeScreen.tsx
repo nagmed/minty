@@ -6,6 +6,9 @@ import {
   formatDayShort,
   formatMoney,
   type Currency,
+  type GamificationProgress,
+  type Goal,
+  type GoalListResponse,
   type SubscriptionSummary,
   type User,
 } from '@minty/shared';
@@ -18,6 +21,8 @@ function categoryIcon(category: string): string {
 export function HomeScreen() {
   const [user, setUser] = useState<User | null>(null);
   const [summary, setSummary] = useState<SubscriptionSummary | null>(null);
+  const [progress, setProgress] = useState<GamificationProgress | null>(null);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [timezoneDraft, setTimezoneDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -30,6 +35,15 @@ export function HomeScreen() {
         setTimezoneDraft(u.timezone);
       },
       (e: unknown) => setError(e instanceof ApiError ? e.message : 'Ошибка загрузки'),
+    );
+    // Чип уровня и мини-блок целей — «мягкие»: падение не должно ронять дашборд.
+    api<GamificationProgress>('/api/gamification/progress').then(
+      (p) => setProgress(p),
+      () => setProgress(null),
+    );
+    api<GoalListResponse>('/api/goals').then(
+      (g) => setGoals(g.items),
+      () => setGoals([]),
     );
   }, []);
 
@@ -48,9 +62,16 @@ export function HomeScreen() {
 
   return (
     <div>
-      <h1 className="mx-1 mb-3 mt-1 text-[22px] font-extrabold">
-        {user ? `Привет, ${user.firstName} 👋` : 'Главная'}
-      </h1>
+      <div className="mx-1 mb-3 mt-1 flex items-center justify-between gap-2">
+        <h1 className="text-[22px] font-extrabold">
+          {user ? `Привет, ${user.firstName} 👋` : 'Главная'}
+        </h1>
+        {progress && (
+          <span className="shrink-0 rounded-full bg-accent-soft px-3 py-1.5 text-xs font-bold text-accent">
+            ⭐ Ур. {progress.level} · {progress.levelName}
+          </span>
+        )}
+      </div>
 
       {error && (
         <div className="mb-3 rounded-2xl bg-card p-4">
@@ -102,6 +123,42 @@ export function HomeScreen() {
               ))}
             </div>
           )}
+        </>
+      )}
+
+      {goals.some((goal) => goal.status === 'active') && (
+        <>
+          <h2 className="mx-1 mb-2 text-sm font-bold">Цели</h2>
+          <div className="mb-3">
+            {goals
+              .filter((goal) => goal.status === 'active')
+              .slice(0, 3)
+              .map((goal) => {
+                const pct = Math.min(100, Math.round((goal.saved / goal.amount) * 100));
+                return (
+                  <div key={goal.id} className="mb-3 rounded-2xl bg-card p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="min-w-0 truncate text-sm font-bold">
+                        {goal.icon} {goal.name}
+                      </div>
+                      <div className="shrink-0 text-sm font-bold text-ok">{pct}%</div>
+                    </div>
+                    <div className="mt-0.5 text-xs text-hint">
+                      {formatMoney(goal.saved, goal.currency)} из {formatMoney(goal.amount, goal.currency)}
+                    </div>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-sep">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${pct}%`,
+                          background: 'linear-gradient(90deg, #34c759, #30b0c7)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
         </>
       )}
 
