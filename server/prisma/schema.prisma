@@ -8,13 +8,55 @@ datasource db {
 }
 
 model User {
-  id         Int      @id @default(autoincrement())
-  telegramId BigInt   @unique
-  username   String?
-  firstName  String
-  lastName   String?
-  currency   String   @default("RUB")
-  timezone   String   @default("Europe/Moscow")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id            Int            @id @default(autoincrement())
+  telegramId    BigInt         @unique
+  username      String?
+  firstName     String
+  lastName      String?
+  currency      String         @default("RUB")
+  timezone      String         @default("Europe/Moscow")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  subscriptions Subscription[]
+}
+
+// Модуль «Подписки»: таблицы с префиксом subscriptions_ (контракт в AGENTS.md).
+model Subscription {
+  id             Int                  @id @default(autoincrement())
+  userId         Int
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  category       String
+  amount         Int
+  currency       String               @default("RUB")
+  period         String               @default("monthly")
+  /// UTC-момент полуночи локального дня следующего списания (в timezone пользователя).
+  nextChargeAt   DateTime
+  remindDays     Int                  @default(1)
+  /// nextChargeAt, для которого уже отправлено напоминание «за N дней» (анти-дубль).
+  lastNotifiedAt DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  charges        SubscriptionCharge[]
+
+  @@index([userId])
+  @@map("subscriptions_subscription")
+}
+
+model SubscriptionCharge {
+  id             Int          @id @default(autoincrement())
+  subscriptionId Int
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amount         Int
+  currency       String       @default("RUB")
+  /// UTC-момент полуночи локального дня фактического списания.
+  chargedAt      DateTime
+  /// Списание дороже предыдущего по подписке (детектор подорожаний).
+  priceIncreased Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  // Одно списание на подписку на дату — планировщик идемпотентен при рестартах.
+  @@unique([subscriptionId, chargedAt])
+  @@index([chargedAt])
+  @@map("subscriptions_charge")
 }

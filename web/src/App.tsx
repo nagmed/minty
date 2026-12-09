@@ -17,6 +17,7 @@ export default function App() {
       <button
         type="button"
         title="Добавить"
+        onClick={() => window.dispatchEvent(new CustomEvent('minty:fab'))}
         className="fixed bottom-20 right-4 z-10 flex h-[54px] w-[54px] items-center justify-center rounded-full bg-accent text-[28px] font-light leading-none text-accent-text shadow-lg shadow-accent/40"
       >
         +

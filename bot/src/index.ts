@@ -1,8 +1,9 @@
-// Точка входа бота Minty: /start с кнопкой открытия Mini App, long polling.
-// Планировщик напоминаний — этап 3.
+// Точка входа бота Minty: /start с кнопкой открытия Mini App, long polling,
+// планировщик напоминаний/списаний подписок (этап 3).
 import { config } from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { Bot, InlineKeyboard } from 'grammy';
+import { startScheduler } from './scheduler';
 
 // Секреты проекта хранятся в server/.env (см. server/.env.example).
 config({ path: fileURLToPath(new URL('../../server/.env', import.meta.url)) });
@@ -35,6 +36,8 @@ bot.start().catch((err) => {
 });
 
 console.log('Бот Minty запущен в режиме long polling');
+
+startScheduler(bot);
 
 const stop = () => {
   void bot.stop();
