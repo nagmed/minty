@@ -7,12 +7,14 @@ import {
   startOfToday,
   toDay,
   zonedDayStart,
+  type Currency,
   type StatsPriceIncrease,
   type StatsResponse,
   type SubscriptionCategory,
   type SubscriptionPeriod,
 } from '@minty/shared';
 import { prisma } from '../../db';
+import { convertMinor, resolveRates } from '../exchange/service';
 
 const CATEGORY_META = new Map<string, (typeof SUBSCRIPTION_CATEGORIES)[number]>(
   SUBSCRIPTION_CATEGORIES.map((c) => [c.id, c]),
@@ -21,7 +23,8 @@ const CATEGORY_META = new Map<string, (typeof SUBSCRIPTION_CATEGORIES)[number]>(
 /**
  * GET /api/stats?period=YYYY|all — агрегации по истории списаний.
  * Период по умолчанию — текущий год в часовом поясе пользователя.
- * Сводки только в валюте пользователя, без конвертации (этап 6).
+ * Каждое списание конвертируется в валюту пользователя по курсу (этап 6):
+ * позиции без курса исключаются из итогов.
  */
 export default async function routes(app: FastifyInstance) {
   app.get('/', async (req, reply): Promise<StatsResponse | void> => {
@@ -48,6 +51,10 @@ export default async function routes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_period' });
     }
 
+    const rates = await resolveRates();
+    const convert = (amount: number, from: Currency): number | null =>
+      convertMinor(amount, from, currency, rates);
+
     const charges = await prisma.subscriptionCharge.findMany({
       where: {
         subscription: { userId: req.user.id },
@@ -59,14 +66,20 @@ export default async function routes(app: FastifyInstance) {
       orderBy: { chargedAt: 'asc' },
     });
 
-    // Сводки — только в валюте пользователя.
-    const inCurrency = charges.filter((c) => c.currency === currency);
+    // Сводки в валюте пользователя: конвертация поэлементно, итоги — суммы округлённых.
+    const converted: { category: string; amount: number; ts: number }[] = [];
+    for (const c of charges) {
+      const amount = convert(c.amount, c.currency as Currency);
+      if (amount !== null) {
+        converted.push({ category: c.subscription.category, amount, ts: c.chargedAt.getTime() });
+      }
+    }
 
     const byCategory = new Map<string, number>();
-    for (const c of inCurrency) {
-      byCategory.set(c.subscription.category, (byCategory.get(c.subscription.category) ?? 0) + c.amount);
+    for (const c of converted) {
+      byCategory.set(c.category, (byCategory.get(c.category) ?? 0) + c.amount);
     }
-    const total = inCurrency.reduce((sum, c) => sum + c.amount, 0);
+    const total = converted.reduce((sum, c) => sum + c.amount, 0);
     const categories = [...byCategory.entries()]
       .map(([category, sum]) => {
         const meta = CATEGORY_META.get(category);
@@ -82,8 +95,8 @@ export default async function routes(app: FastifyInstance) {
 
     // Месяцы — в дневной сетке tz (chargedAt = полуночный момент локального дня).
     const byMonth = new Map<string, number>();
-    for (const c of inCurrency) {
-      const { y, m } = dayParts(c.chargedAt.getTime(), tz);
+    for (const c of converted) {
+      const { y, m } = dayParts(c.ts, tz);
       const key = `${y}-${String(m).padStart(2, '0')}`;
       byMonth.set(key, (byMonth.get(key) ?? 0) + c.amount);
     }
@@ -97,32 +110,36 @@ export default async function routes(app: FastifyInstance) {
 
     // Инсайт «N в год» — нормализация периодов активных подписок (как yearlyTotal на дашборде).
     const subs = await prisma.subscription.findMany({ where: { userId: req.user.id } });
-    const yearlyTotal = Math.round(
-      subs
-        .filter((s) => s.currency === currency)
-        .reduce((sum, s) => sum + monthlyEquivalent(s.amount, s.period as SubscriptionPeriod), 0) * 12,
-    );
+    let monthlySum = 0;
+    for (const s of subs) {
+      const conv = convert(monthlyEquivalent(s.amount, s.period as SubscriptionPeriod), s.currency as Currency);
+      if (conv !== null) monthlySum += conv;
+    }
+    const yearlyTotal = monthlySum * 12;
 
     // Подорожания: флаги priceIncreased в периоде + предыдущее списание для «было → стало».
     const increases: StatsPriceIncrease[] = [];
-    for (const c of inCurrency) {
+    for (const c of charges) {
       if (!c.priceIncreased) continue;
       const prev = await prisma.subscriptionCharge.findFirst({
         where: { subscriptionId: c.subscriptionId, chargedAt: { lt: c.chargedAt } },
         orderBy: { chargedAt: 'desc' },
       });
       if (!prev) continue;
+      const from = convert(prev.amount, prev.currency as Currency);
+      const to = convert(c.amount, c.currency as Currency);
+      if (from === null || to === null) continue;
       increases.push({
         subscriptionId: c.subscriptionId,
         name: c.subscription.name,
         category: c.subscription.category as SubscriptionCategory,
         chargedAt: toDay(c.chargedAt.getTime(), tz),
-        from: prev.amount,
-        to: c.amount,
-        diff: c.amount - prev.amount,
+        from,
+        to,
+        diff: to - from,
       });
     }
-    increases.sort((a, b) => b.chargedAt.localeCompare(a.chargedAt));
+    increases.sort((a, b) => a.chargedAt.localeCompare(b.chargedAt));
 
     return {
       period: periodLabel,

@@ -115,3 +115,34 @@ model GamificationEvent {
   @@index([userId, createdAt])
   @@map("gamification_event")
 }
+
+// Модуль «Курсы валют» (мультивалюта, этап 6): таблицы с префиксом exchange_.
+// Курсы хабовые — только пары «валюта → RUB» (базовая валюта, AGENTS.md):
+// конвертация A→B = amount * rate[A] / rate[B], rate[RUB] = 1.
+model ExchangeRate {
+  id       Int      @id @default(autoincrement())
+  /// ISO-код валюты (USD, EUR); RUB не храним — курс к себе равен 1.
+  from     String
+  /// Дата курса: календарный день сервера, YYYY-MM-DD (TTL кэша — сутки).
+  date     String
+  /// Сколько RUB за 1 единицу from.
+  value    Float
+  /// Когда загружено из источника (перезапись строки дня обновляет поле).
+  loadedAt DateTime @default(now())
+
+  @@unique([from, date])
+  @@map("exchange_rate")
+}
+
+/// Ручной override курса: перекрывает кэш источника до явного сброса (DELETE).
+/// Модель доступа открытая (мультипользовательность) — без привязки к юзеру.
+model ExchangeRateOverride {
+  id    Int      @id @default(autoincrement())
+  /// ISO-код валюты (USD, EUR).
+  from  String   @unique
+  /// Сколько RUB за 1 единицу from.
+  value Float
+  setAt DateTime @default(now())
+
+  @@map("exchange_rate_override")
+}

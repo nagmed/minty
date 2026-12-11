@@ -29,6 +29,7 @@ import {
 } from '@minty/shared';
 import { prisma } from '../../db';
 import { awardXp } from '../gamification/service';
+import { convertMinor, resolveRates } from '../exchange/service';
 
 type SubscriptionWithCharges = PrismaSubscription & { charges: PrismaCharge[] };
 
@@ -102,10 +103,20 @@ async function buildSummary(
   const nextMonth = shiftMonths(y, m, 1, 1);
   const monthEnd = zonedDayStart(nextMonth.y, nextMonth.m, 1, timeZone);
 
-  const inUserCurrency = subs.filter((s) => s.currency === currency);
-  const monthlyTotal = Math.round(
-    inUserCurrency.reduce((sum, s) => sum + monthlyEquivalent(s.amount, s.period as SubscriptionPeriod), 0),
-  );
+  const rates = await resolveRates();
+
+  // «В месяц»: месячный эквивалент каждой подписки конвертируется и округляется
+  // поэлементно; итог — сумма округлённых (позиции без курса пропускаются).
+  let monthlyTotal = 0;
+  for (const s of subs) {
+    const conv = convertMinor(
+      monthlyEquivalent(s.amount, s.period as SubscriptionPeriod),
+      s.currency as Currency,
+      currency,
+      rates,
+    );
+    if (conv !== null) monthlyTotal += conv;
+  }
 
   const monthCharges = await prisma.subscriptionCharge.findMany({
     where: {
@@ -113,9 +124,11 @@ async function buildSummary(
       chargedAt: { gte: new Date(monthStart), lt: new Date(monthEnd) },
     },
   });
-  const spentThisMonth = monthCharges
-    .filter((c) => c.currency === currency)
-    .reduce((sum, c) => sum + c.amount, 0);
+  let spentThisMonth = 0;
+  for (const c of monthCharges) {
+    const conv = convertMinor(c.amount, c.currency as Currency, currency, rates);
+    if (conv !== null) spentThisMonth += conv;
+  }
 
   let chargesLeft = 0;
   let leftThisMonth = 0;
@@ -123,9 +136,10 @@ async function buildSummary(
   for (const sub of subs) {
     const period = sub.period as SubscriptionPeriod;
     const inMonth = occurrencesInRange(sub.nextChargeAt.getTime(), period, timeZone, today, monthEnd);
-    if (sub.currency === currency) {
+    const perCharge = convertMinor(sub.amount, sub.currency as Currency, currency, rates);
+    if (perCharge !== null) {
       chargesLeft += inMonth.length;
-      leftThisMonth += inMonth.length * sub.amount;
+      leftThisMonth += inMonth.length * perCharge;
     }
     // Первая дата >= сегодня: либо внутри месяца, либо следующая за его концом.
     let first = inMonth[0];
@@ -258,6 +272,8 @@ export default async function routes(app: FastifyInstance) {
       include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
     });
 
+    const rates = await resolveRates();
+
     // История списаний месяца → «списано».
     const history = await prisma.subscriptionCharge.findMany({
       where: {
@@ -270,12 +286,12 @@ export default async function routes(app: FastifyInstance) {
 
     const charges: CalendarChargeEntry[] = [];
     const spentKeys = new Set<string>();
+    const converted = new Map<CalendarChargeEntry, number>();
     let spentTotal = 0;
     for (const c of history) {
       const day = toDay(c.chargedAt.getTime(), tz);
       spentKeys.add(`${c.subscriptionId}:${c.chargedAt.getTime()}`);
-      if (c.currency === req.user.currency) spentTotal += c.amount;
-      charges.push({
+      const entry: CalendarChargeEntry = {
         date: day,
         subscriptionId: c.subscriptionId,
         name: c.subscription.name,
@@ -284,7 +300,13 @@ export default async function routes(app: FastifyInstance) {
         currency: c.currency as Currency,
         period: c.subscription.period as SubscriptionPeriod,
         status: 'spent',
-      });
+      };
+      const conv = convertMinor(c.amount, c.currency as Currency, req.user.currency, rates);
+      if (conv !== null) {
+        spentTotal += conv;
+        converted.set(entry, conv);
+      }
+      charges.push(entry);
     }
 
     // Запланированные вхождения месяца → «впереди» (прошедшие дни — только из истории).
@@ -294,8 +316,7 @@ export default async function routes(app: FastifyInstance) {
       const occurrences = occurrencesInRange(sub.nextChargeAt.getTime(), period, tz, today, monthEnd);
       for (const ts of occurrences) {
         if (spentKeys.has(`${sub.id}:${ts}`)) continue;
-        if (sub.currency === req.user.currency) upcomingTotal += sub.amount;
-        charges.push({
+        const entry: CalendarChargeEntry = {
           date: toDay(ts, tz),
           subscriptionId: sub.id,
           name: sub.name,
@@ -304,21 +325,28 @@ export default async function routes(app: FastifyInstance) {
           currency: sub.currency as Currency,
           period,
           status: 'upcoming',
-        });
+        };
+        const conv = convertMinor(sub.amount, sub.currency as Currency, req.user.currency, rates);
+        if (conv !== null) {
+          upcomingTotal += conv;
+          converted.set(entry, conv);
+        }
+        charges.push(entry);
       }
     }
 
     const dayMap = new Map<string, SubscriptionsCalendarDay>();
     for (const c of charges) {
-      if (c.currency !== req.user.currency) continue;
+      const conv = converted.get(c);
+      if (conv === undefined) continue;
       let entry = dayMap.get(c.date);
       if (!entry) {
         entry = { date: c.date, total: 0, spent: 0, upcoming: 0 };
         dayMap.set(c.date, entry);
       }
-      entry.total += c.amount;
-      if (c.status === 'spent') entry.spent += c.amount;
-      else entry.upcoming += c.amount;
+      entry.total += conv;
+      if (c.status === 'spent') entry.spent += conv;
+      else entry.upcoming += conv;
     }
 
     return {

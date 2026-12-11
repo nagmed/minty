@@ -141,7 +141,7 @@ export interface UpcomingCharge {
   period: SubscriptionPeriod;
 }
 
-/** Сводка считается только по подпискам в валюте пользователя — без конвертации (этап 6). */
+/** Сводка в валюте пользователя: суммы конвертируются по курсу (этап 6, модуль exchange). */
 export interface SubscriptionSummary {
   /** Валюта, в которой посчитаны суммы. */
   currency: Currency;
@@ -287,6 +287,39 @@ export interface GoalDepositResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Мультивалюта (этап 6): кэш курсов к RUB, ручной override, конвертация сводок
+// ---------------------------------------------------------------------------
+
+/** Откуда взято значение курса: авто-загрузка из open.er-api.com или ручной override. */
+export type ExchangeRateSource = 'er-api' | 'override';
+
+export interface ExchangeRateEntry {
+  /** Валюта, из которой считаем. */
+  from: Currency;
+  /** Всегда RUB — кэш и override хранятся только парами к базовой валюте. */
+  to: Currency;
+  /** Сколько `to` за 1 `from`. */
+  value: number;
+  /** Дата курса (календарный день сервера), YYYY-MM-DD. */
+  date: string;
+  source: ExchangeRateSource;
+  /** ISO-момент загрузки из источника / установки override. */
+  loadedAt: string;
+}
+
+/** GET /api/exchange/rates — эффективные курсы (override перекрывает кэш источника). */
+export interface ExchangeRatesResponse {
+  /** Дата курсов; null — кэш пуст и override не задан. */
+  date: string | null;
+  rates: ExchangeRateEntry[];
+}
+
+/** PUT /api/exchange/rates/:from — задать/заменить ручной override пары «from → RUB». */
+export interface SetExchangeRateRequest {
+  /** Сколько RUB за 1 from, > 0. */
+  value: number;
+}
+// ---------------------------------------------------------------------------
 // Геймификация (этап 4): XP и уровни — правила в docs/DESIGN.md
 // ---------------------------------------------------------------------------
 
@@ -312,7 +345,7 @@ export interface GamificationProgress {
 }
 
 // ---------------------------------------------------------------------------
-// Статистика (этап 5): агрегации по истории списаний, без конвертации валют
+// Статистика (этап 5): агрегации по истории списаний; конвертация — модуль exchange (этап 6)
 // ---------------------------------------------------------------------------
 
 /** Доля категории в донате за период. */
@@ -352,8 +385,8 @@ export interface StatsPriceIncrease {
 }
 
 /**
- * GET /api/stats?period=YYYY|all — сводки считаются только по списаниям
- * в валюте пользователя; конвертации нет (этап 6).
+ * GET /api/stats?period=YYYY|all — сводки в валюте пользователя:
+ * каждое списание конвертируется по курсу кэша/override (этап 6, модуль exchange).
  */
 export interface StatsResponse {
   /** Запрошенный период: год «2026» или «all». */
