@@ -22,11 +22,25 @@
 - этап 1 (каркас монорепо): npm workspaces, Fastify + Prisma + SQLite, реестр модулей, web-shell с табами из манифестов, тема Telegram
 - этап 0: репозиторий, документация, дизайн-макет
 
-## Следующий этап: 7 — Деплой на VPS
+## Текущий этап: 7 — Деплой на Cloudflare (Free, 0 ₽/мес)
 
-Что делать: раздел «Этап 7» в `docs/PLAN.md` (Dockerfile + docker-compose с Caddy, инструкция в README: домен, токен бота, URL Mini App в BotFather). Для этапа 7 учесть: TZ сервера определяет календарный день кэша курсов (`exchange/service.ts`); бот должен работать непрерывно вместе с сервером.
+**Решение пользователя (2026-12-12):** от VPS отказались в пользу Cloudflare Free — цель «0 затрат и автономно».
+Точка отката на код до миграции — тег `pre-cloudflare` (`f419b0a`).
+
+Что делаем (раздел «Этап 7» в `docs/PLAN.md`):
+- Бэкенд: Fastify + Prisma + SQLite → **Hono + Drizzle ORM + Cloudflare D1** на **Cloudflare Workers**.
+- Фронтенд: статика `web/dist` раздаётся тем же Worker через **Workers Static Assets** (`*.workers.dev`, один домен с API, CORS не нужен).
+- Бот: grammY long polling → **webhook** (`/bot/webhook`), `node-cron` → **Cron Trigger** (`* * * * *`) в том же Worker.
+- Схема БД выносится в `@minty/shared/schema` (нужна и `server`, и `bot`); имена таблиц/колонок и формат дат (integer ms) сохраняются для прямого импорта `dev.db` в D1.
+- День кэша курсов в `exchange` становится UTC-днём (на Workers нет локального TZ хоста; er-api обновляется ~00:00 UTC).
 
 ## Ключевые решения (не пересматривать без запроса пользователя)
+
+- **Деплой (этап 7, 2026-12-12): Cloudflare Free вместо VPS.** Цель пользователя — 0 ₽/мес и ноль администрирования. Один Worker (`minty`) отдаёт статику `web/dist` (Workers Static Assets, `run_worker_first` только для `/api/*`, `/health`, `/bot/*`), REST API на **Hono 5** (валидация — Zod 4 через `server/src/validation.ts`), webhook бота (`/bot/webhook`, защита заголовком `X-Telegram-Bot-Api-Secret-Token`) и Cron Trigger (`* * * * *`). БД — **Cloudflare D1** через **Drizzle ORM** (`shared/src/schema.ts`, subpath `@minty/shared/schema` — фронтенд его не импортирует). Prisma, Fastify, `node-cron`, `dotenv` удалены.
+- **Совместимость данных с Prisma:** таблицы и колонки в D1 сохраняют имена Prisma (`User`, `subscriptions_*`, `goals_*`, `gamification_event`, `exchange_*`), даты — `integer(..., { mode: 'timestamp_ms' })` (миллисекунды), булевы — `0/1`. Дамп данных из `dev.db` импортируется напрямую. День кэша курсов — **UTC** (`exchange/service.ts`).
+- **Бот на Workers:** `getBot(env)` в `@minty/bot` лениво вызывает `bot.init()` один раз на изолят (в serverless нет `bot.start()`); `timeoutSeconds: 10`. Планировщик `runSchedulerTick(db, bot)` читает юзеров и подписки двумя запросами (без N+1). В `shared/src/dates.ts` добавлен кэш `Intl.DateTimeFormat` (лимит Workers Free — 10 мс CPU на запрос).
+- **Прод-адрес:** `https://minty.nagmed2617.workers.dev` (account `nagmed2617@gmail.com`, D1 `minty-db` в регионе EEUR). Проверено извне (check-host.net из HK/IL/IR): `/health` → 200 OK за ~0,3 с; данные из `dev.db` перенесены в удалённую D1.
+- **Важно про доступ из РФ:** у пользователя напрямую (без VPN) провайдер/ТСПУ блокирует `*.workers.dev` и `api.telegram.org` (TCP/TLS-таймаут; `cloudflare.com` при этом открывается). С VPN Mini App открывается. Чтобы Minty открывался у российских пользователей без VPN, нужен собственный домен на Cloudflare (custom domain не попадает под блокировку SNI `*.workers.dev`). Секреты и webhook настраиваются скриптами `server/scripts/push-secrets.mjs` и `server/scripts/setup-webhook.mjs` (читают `server/.env`, токены не печатают).
 
 - **Scope (2026-12-08): блок «Операции» исключён.** Остаются: Подписки (с историей списаний), Цели, Статистика. Этапы перенумерованы: всего 0–7 (деплой — этап 7)
 - Геймификация: только XP/уровни + прогресс-бары. Стрики и достижения (бейджи) убраны как бесполезные (2026-12-08) — не возвращать

@@ -1,7 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": {
-    "types": ["node"]
-  },
-  "include": ["src"]
+  "include": ["src", "../worker-configuration.d.ts", "../drizzle.config.ts"]
 }

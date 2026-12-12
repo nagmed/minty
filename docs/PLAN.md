@@ -60,11 +60,20 @@
 - [x] Конвертация в сводках, на дашборде и в статистике
 - Проверка: подписки в USD/EUR корректно входят в сводку в RUB
 
-## Этап 7 — Деплой на VPS
+## Этап 7 — Деплой на Cloudflare (Free, 0 ₽/мес)
 
-- [ ] Dockerfile + docker-compose (app + Caddy), Caddyfile
-- [ ] Инструкция в README: домен, токен бота, URL Mini App в BotFather
-- Проверка: приложение доступно по HTTPS, бот работает на VPS
+> **Изменение архитектуры деплоя (2026-12-12):** вместо VPS + Docker выбран Cloudflare Free
+> (Workers + Static Assets + D1 + Cron Triggers). Цель пользователя — 0 затрат и ноль администрирования.
+> Точка отката на состояние до миграции — тег `pre-cloudflare` (коммит `f419b0a`).
+
+- [x] Схема БД на Drizzle ORM (`@minty/shared/schema`), SQL-миграции для Cloudflare D1
+- [x] Бэкенд: Fastify → Hono на Cloudflare Workers, валидация Zod, initData через Web Crypto
+- [x] Бот: long polling → webhook, `node-cron` → Cron Trigger (`* * * * *`)
+- [x] Фронтенд и API на одном Worker (Static Assets), локальный запуск через `wrangler dev`
+- [x] Перенос данных из локального SQLite в локальную D1, проверка сценариев локально
+- [x] Инструкция в README: деплой в Cloudflare, секреты, URL Mini App в BotFather
+- [ ] Публикация Worker на `*.workers.dev`, перенос данных в удалённую D1, привязка webhook и проверка в Telegram
+- Проверка: приложение доступно по HTTPS на `*.workers.dev`, бот отвечает и планировщик работает в Cloudflare
 
 ---
 

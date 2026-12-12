@@ -1,22 +1,18 @@
-import type { FastifyInstance } from 'fastify';
-import type { User as PrismaUser } from '@prisma/client';
+import type { Hono } from 'hono';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { CURRENCIES, type UpdateMeRequest, type User } from '@minty/shared';
-import { prisma } from '../db';
+import { users, type UserRow } from '@minty/shared/schema';
 import { InitDataError, validateInitData, type TelegramInitUser } from './init-data';
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    /** Профиль текущего пользователя; заполняется auth-хуком для /api/*. */
-    user: User;
-  }
-}
+import { parseBody } from '../validation';
+import type { AppEnv } from '../types';
 
 const INIT_DATA_HEADER = 'x-telegram-init-data';
 
-function toSharedUser(u: PrismaUser): User {
+function toSharedUser(u: UserRow): User {
   return {
     id: u.id,
-    telegramId: u.telegramId.toString(),
+    telegramId: String(u.telegramId),
     username: u.username,
     firstName: u.firstName,
     lastName: u.lastName,
@@ -25,83 +21,84 @@ function toSharedUser(u: PrismaUser): User {
   };
 }
 
+async function upsertUser(db: AppEnv['Variables']['db'], tgUser: TelegramInitUser): Promise<UserRow> {
+  const inserted = await db
+    .insert(users)
+    .values({
+      telegramId: tgUser.id,
+      username: tgUser.username ?? null,
+      firstName: tgUser.first_name,
+      lastName: tgUser.last_name ?? null,
+    })
+    .onConflictDoNothing({ target: users.telegramId })
+    .returning();
+  if (inserted[0]) return inserted[0];
+
+  const existing = await db.select().from(users).where(eq(users.telegramId, tgUser.id)).get();
+  if (!existing) throw new Error('Не удалось создать или найти пользователя');
+  return existing;
+}
+
+const updateMeSchema = z
+  .object({
+    currency: z.enum(CURRENCIES).optional(),
+    timezone: z.string().min(1).max(64).optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0);
+
 /**
- * Ядро авторизации: хук на все /api/* — валидирует initData из заголовка,
- * при первом запросе создаёт User (upsert по telegramId) и кладёт его в request.
+ * Ядро авторизации: middleware на все /api/* — валидирует initData из заголовка,
+ * при первом запросе создаёт User и кладёт его в контекст.
  * Также монтирует /api/me (профиль и настройки).
  */
-export async function registerAuth(app: FastifyInstance) {
-  const botToken = process.env.BOT_TOKEN;
-  if (!botToken) throw new Error('BOT_TOKEN не задан в окружении (server/.env)');
+export function registerAuth(app: Hono<AppEnv>) {
+  app.use('/api/*', async (c, next) => {
+    const botToken = c.env.BOT_TOKEN;
+    if (!botToken) throw new Error('BOT_TOKEN не задан в окружении Worker');
 
-  app.decorateRequest('user');
-
-  app.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/api/')) return; // /health и прочее — без авторизации
-
-    const header = req.headers[INIT_DATA_HEADER];
-    const initData = Array.isArray(header) ? header[0] : header;
-    if (!initData) {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
+    const initData = c.req.header(INIT_DATA_HEADER);
+    if (!initData) return c.json({ error: 'unauthorized' }, 401);
 
     let tgUser: TelegramInitUser;
     try {
-      tgUser = validateInitData(initData, botToken);
+      tgUser = await validateInitData(initData, botToken);
     } catch (err) {
       if (!(err instanceof InitDataError)) throw err;
-      return reply.code(401).send({ error: 'unauthorized' });
+      return c.json({ error: 'unauthorized' }, 401);
     }
 
-    const dbUser = await prisma.user.upsert({
-      where: { telegramId: BigInt(tgUser.id) },
-      update: {},
-      create: {
-        telegramId: BigInt(tgUser.id),
-        username: tgUser.username ?? null,
-        firstName: tgUser.first_name,
-        lastName: tgUser.last_name ?? null,
-      },
-    });
-    req.user = toSharedUser(dbUser);
+    const dbUser = await upsertUser(c.get('db'), tgUser);
+    c.set('user', toSharedUser(dbUser));
+    await next();
   });
 
-  app.get('/api/me', async (req) => req.user);
+  app.get('/api/me', (c) => c.json(c.get('user')));
 
-  app.patch(
-    '/api/me',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          properties: {
-            currency: { type: 'string', enum: [...CURRENCIES] },
-            timezone: { type: 'string', minLength: 1, maxLength: 64 },
-          },
-          additionalProperties: false,
-          minProperties: 1,
-        },
-      },
-    },
-    async (req, reply) => {
-      const { currency, timezone } = (req.body ?? {}) as UpdateMeRequest;
+  app.patch('/api/me', async (c) => {
+    const body = await parseBody(c, updateMeSchema);
+    if (!body) return c.json({ error: 'invalid_body' }, 400);
 
-      if (timezone !== undefined) {
-        try {
-          new Intl.DateTimeFormat('ru-RU', { timeZone: timezone });
-        } catch {
-          return reply.code(400).send({ error: 'invalid_timezone' });
-        }
+    const { currency, timezone } = body as UpdateMeRequest;
+    if (timezone !== undefined) {
+      try {
+        new Intl.DateTimeFormat('ru-RU', { timeZone: timezone });
+      } catch {
+        return c.json({ error: 'invalid_timezone' }, 400);
       }
+    }
 
-      const updated = await prisma.user.update({
-        where: { id: req.user.id },
-        data: {
-          ...(currency !== undefined ? { currency } : {}),
-          ...(timezone !== undefined ? { timezone } : {}),
-        },
-      });
-      return toSharedUser(updated);
-    },
-  );
+    const updated = await c
+      .get('db')
+      .update(users)
+      .set({
+        ...(currency !== undefined ? { currency } : {}),
+        ...(timezone !== undefined ? { timezone } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, c.get('user').id))
+      .returning()
+      .get();
+    return c.json(toSharedUser(updated));
+  });
 }

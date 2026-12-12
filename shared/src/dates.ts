@@ -29,16 +29,24 @@ export interface DayParts {
   d: number;
 }
 
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
 function formatter(timeZone: string, withTime: boolean): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    ...(withTime
-      ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' as const }
-      : {}),
-  });
+  const key = `${timeZone}|${withTime ? 1 : 0}`;
+  let fmt = formatterCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(withTime
+        ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' as const }
+        : {}),
+    });
+    formatterCache.set(key, fmt);
+  }
+  return fmt;
 }
 
 function readParts(ts: number, timeZone: string, withTime: boolean): Record<string, string> {

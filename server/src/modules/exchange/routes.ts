@@ -1,42 +1,38 @@
-import type { FastifyInstance } from 'fastify';
+import type { Hono } from 'hono';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   CURRENCIES,
   type Currency,
   type ExchangeRateEntry,
   type ExchangeRatesResponse,
-  type SetExchangeRateRequest,
 } from '@minty/shared';
-import { prisma } from '../../db';
-import { resolveRates } from './service';
+import { exchangeRateOverrides, exchangeRates } from '@minty/shared/schema';
+import type { AppEnv } from '../../types';
+import { parseBody } from '../../validation';
+import { resolveRates, todayStr } from './service';
 
 const RATED = new Set<string>(CURRENCIES.filter((c) => c !== 'RUB'));
 
-function todayStr(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-const setRateBodySchema = {
-  type: 'object',
-  properties: {
-    value: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000_000 },
-  },
-  additionalProperties: false,
-} as const;
+const setRateBodySchema = z
+  .object({
+    value: z.number().positive().max(1_000_000_000),
+  })
+  .strict();
 
 /**
  * Курсы валют: просмотр эффективных курсов + ручной override (этап 6).
  * Модель доступа открытая (мультипользовательность): курсы общие, без привязки к юзеру.
  */
-export default async function routes(app: FastifyInstance) {
-  app.get('/rates', async (): Promise<ExchangeRatesResponse> => {
-    const { date, toRub } = await resolveRates();
-    const overrides = await prisma.exchangeRateOverride.findMany();
-    const cached = await prisma.exchangeRate.findMany({
-      where: { date: date ?? todayStr() },
-    });
+export default function routes(app: Hono<AppEnv>) {
+  app.get('/rates', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const { date, toRub } = await resolveRates(db);
+    const overrides = await db.select().from(exchangeRateOverrides);
+    const cached = await db
+      .select()
+      .from(exchangeRates)
+      .where(eq(exchangeRates.date, date ?? todayStr()));
     const loadedAtByFrom = new Map(cached.map((r) => [r.from, r.loadedAt]));
     const overrideByFrom = new Map(overrides.map((o) => [o.from, o]));
 
@@ -55,40 +51,49 @@ export default async function routes(app: FastifyInstance) {
       });
     }
     rates.sort((a, b) => a.from.localeCompare(b.from));
-    return { date, rates };
+    const response: ExchangeRatesResponse = { date, rates };
+    return c.json(response);
   });
 
   /** Задать/заменить override пары «from → RUB»; перекрывает курс источника до DELETE. */
-  app.put('/rates/:from', { schema: { body: { ...setRateBodySchema, required: ['value'] } } },
-    async (req, reply): Promise<ExchangeRateEntry | void> => {
-      const { from } = req.params as { from: string };
-      if (!RATED.has(from)) return reply.code(400).send({ error: 'invalid_currency' });
-      const { value } = req.body as SetExchangeRateRequest;
+  app.put('/rates/:from', async (c): Promise<Response> => {
+    const from = c.req.param('from');
+    if (!RATED.has(from)) return c.json({ error: 'invalid_currency' }, 400);
+    const body = await parseBody(c, setRateBodySchema);
+    if (!body) return c.json({ error: 'invalid_body' }, 400);
 
-      const row = await prisma.exchangeRateOverride.upsert({
-        where: { from },
-        update: { value, setAt: new Date() },
-        create: { from, value },
-      });
-      const entry: ExchangeRateEntry = {
-        from: from as Currency,
-        to: 'RUB',
-        value: row.value,
-        date: todayStr(),
-        source: 'override',
-        loadedAt: row.setAt.toISOString(),
-      };
-      return reply.code(200).send(entry);
-    },
-  );
+    const row = await c
+      .get('db')
+      .insert(exchangeRateOverrides)
+      .values({ from, value: body.value, setAt: new Date() })
+      .onConflictDoUpdate({
+        target: exchangeRateOverrides.from,
+        set: { value: body.value, setAt: new Date() },
+      })
+      .returning()
+      .get();
+
+    const entry: ExchangeRateEntry = {
+      from: from as Currency,
+      to: 'RUB',
+      value: row.value,
+      date: todayStr(),
+      source: 'override',
+      loadedAt: row.setAt.toISOString(),
+    };
+    return c.json(entry);
+  });
 
   /** Сбросить override — эффективным снова становится курс источника из кэша. */
-  app.delete('/rates/:from', async (req, reply) => {
-    const { from } = req.params as { from: string };
-    if (!RATED.has(from)) return reply.code(400).send({ error: 'invalid_currency' });
-    const existing = await prisma.exchangeRateOverride.findUnique({ where: { from } });
-    if (!existing) return reply.code(404).send({ error: 'not_found' });
-    await prisma.exchangeRateOverride.delete({ where: { from } });
-    return reply.code(204).send();
+  app.delete('/rates/:from', async (c): Promise<Response> => {
+    const from = c.req.param('from');
+    if (!RATED.has(from)) return c.json({ error: 'invalid_currency' }, 400);
+    const deleted = await c
+      .get('db')
+      .delete(exchangeRateOverrides)
+      .where(eq(exchangeRateOverrides.from, from))
+      .returning({ id: exchangeRateOverrides.id });
+    if (!deleted[0]) return c.json({ error: 'not_found' }, 404);
+    return c.body(null, 204);
   });
 }

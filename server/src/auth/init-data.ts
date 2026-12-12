@@ -1,7 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
 /** Допустимый возраст initData в секундах (окно Telegram — сутки). */
 const MAX_AUTH_AGE_SEC = 86_400;
+const encoder = new TextEncoder();
 
 export interface TelegramInitUser {
   id: number;
@@ -12,14 +11,30 @@ export interface TelegramInitUser {
 
 export class InitDataError extends Error {}
 
+async function hmacSha256(key: BufferSource, message: string): Promise<ArrayBuffer> {
+  const cryptoKey = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(message));
+}
+
+function toHex(buf: ArrayBuffer): string {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 /**
- * Проверка подписи Telegram initData (Mini Apps):
+ * Проверка подписи Telegram initData (Mini Apps) через Web Crypto:
  * secret = HMAC-SHA256(key="WebAppData", msg=BOT_TOKEN),
  * hash = HMAC-SHA256(key=secret, msg=data_check_string),
  * где data_check_string — пары key=value (без hash), отсортированные по ключу
  * и соединённые переносами строк.
  */
-export function validateInitData(initData: string, botToken: string): TelegramInitUser {
+export async function validateInitData(initData: string, botToken: string): Promise<TelegramInitUser> {
   const params = new URLSearchParams(initData);
 
   const hash = params.get('hash');
@@ -39,11 +54,9 @@ export function validateInitData(initData: string, botToken: string): TelegramIn
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');
 
-  const secret = createHmac('sha256', 'WebAppData').update(botToken).digest();
-  const expected = createHmac('sha256', secret).update(checkString).digest('hex');
-  const expectedBuf = Buffer.from(expected, 'hex');
-  const receivedBuf = Buffer.from(hash, 'hex');
-  if (expectedBuf.length !== receivedBuf.length || !timingSafeEqual(expectedBuf, receivedBuf)) {
+  const secret = await hmacSha256(encoder.encode('WebAppData'), botToken);
+  const expected = toHex(await hmacSha256(secret, checkString));
+  if (!safeEqualHex(expected, hash.toLowerCase())) {
     throw new InitDataError('неверная подпись initData');
   }
 

@@ -1,5 +1,6 @@
+import { eq, sql } from 'drizzle-orm';
 import { XP_REWARDS, type GamificationEventType, type GamificationProgress } from '@minty/shared';
-import { prisma } from '../../db';
+import { gamificationEvents, type Db } from '@minty/shared/schema';
 
 /** Названия уровней 1–5; с 6-го — «Магнат» (docs/DESIGN.md). */
 const LEVEL_NAMES: Record<number, string> = {
@@ -23,17 +24,18 @@ export function levelName(level: number): string {
  * Начислить XP за действие и вернуть обновлённый прогресс.
  * Паттерн: вызывается из роутов модулей «Подписки» и «Цели» (контракт в AGENTS.md).
  */
-export async function awardXp(userId: number, type: GamificationEventType): Promise<GamificationProgress> {
-  await prisma.gamificationEvent.create({ data: { userId, type, xp: XP_REWARDS[type] } });
-  return getProgress(userId);
+export async function awardXp(db: Db, userId: number, type: GamificationEventType): Promise<GamificationProgress> {
+  await db.insert(gamificationEvents).values({ userId, type, xp: XP_REWARDS[type] });
+  return getProgress(db, userId);
 }
 
-export async function getProgress(userId: number): Promise<GamificationProgress> {
-  const agg = await prisma.gamificationEvent.aggregate({
-    where: { userId },
-    _sum: { xp: true },
-  });
-  const xp = agg._sum.xp ?? 0;
+export async function getProgress(db: Db, userId: number): Promise<GamificationProgress> {
+  const row = await db
+    .select({ xp: sql<number>`coalesce(sum(${gamificationEvents.xp}), 0)` })
+    .from(gamificationEvents)
+    .where(eq(gamificationEvents.userId, userId))
+    .get();
+  const xp = row?.xp ?? 0;
   const level = levelFromXp(xp);
   return { xp, level, levelName: levelName(level) };
 }

@@ -1,11 +1,10 @@
-// Планировщик модуля «Подписки»: живёт в боте (AGENTS.md), читает SQLite через Prisma.
-// Каждую минуту, в дневной сетке часового пояса пользователя:
-//   1. напоминание «за N дней» до списания (и срабатывает один раз на дату);
+// Планировщик модуля «Подписки»: вызывается из Cron Trigger Cloudflare Worker
+// каждую минуту. Работает в дневной сетке часового пояса пользователя:
+//   1. напоминание «за N дней» до списания (один раз на дату);
 //   2. наступившие списания: запись в историю, сдвиг nextChargeAt, сообщение в чат
-//      (с детектором подорожаний; catch-up — если бот не работал несколько дней).
-import { Prisma, PrismaClient } from '@prisma/client';
+//      (с детектором подорожаний; catch-up при простое; идемпотентность по unique-ключу).
+import { desc, eq } from 'drizzle-orm';
 import type { Bot } from 'grammy';
-import { schedule } from 'node-cron';
 import {
   DAY_MS,
   daysBetween,
@@ -17,6 +16,14 @@ import {
   type Currency,
   type SubscriptionPeriod,
 } from '@minty/shared';
+import {
+  subscriptionCharges,
+  subscriptions,
+  users,
+  type Db,
+  type SubscriptionRow,
+  type UserRow,
+} from '@minty/shared/schema';
 
 function whenPhrase(daysUntil: number): string {
   if (daysUntil <= 1) return 'Завтра';
@@ -24,32 +31,27 @@ function whenPhrase(daysUntil: number): string {
   return `Через ${daysUntil} дн.`;
 }
 
-export function startScheduler(bot: Bot) {
-  const prisma = new PrismaClient();
-  let running = false;
-
-  const tick = async () => {
-    if (running) return; // тик длиннее минуты — не запускать параллельно
-    running = true;
-    try {
-      await runTick(bot, prisma);
-    } catch (err) {
-      console.error('Ошибка планировщика подписок:', err);
-    } finally {
-      running = false;
-    }
-  };
-
-  schedule('* * * * *', () => void tick());
-  console.log('Планировщик подписок запущен (проверка каждую минуту)');
-  void tick(); // catch-up сразу при старте
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
-async function runTick(bot: Bot, prisma: PrismaClient) {
-  const users = await prisma.user.findMany();
-  for (const user of users) {
+export async function runSchedulerTick(db: Db, bot: Bot, now = Date.now()): Promise<void> {
+  const allUsers = await db.select().from(users);
+  if (allUsers.length === 0) return;
+
+  const allSubs = await db.select().from(subscriptions);
+  const subsByUser = new Map<number, SubscriptionRow[]>();
+  for (const sub of allSubs) {
+    const list = subsByUser.get(sub.userId) ?? [];
+    list.push(sub);
+    subsByUser.set(sub.userId, list);
+  }
+
+  for (const user of allUsers) {
+    const subs = subsByUser.get(user.id);
+    if (!subs || subs.length === 0) continue;
     try {
-      await processUser(bot, prisma, user.id, user.telegramId, user.timezone);
+      await processUser(db, bot, user, subs, now);
     } catch (err) {
       console.error(`Ошибка обработки пользователя ${user.telegramId}:`, err);
     }
@@ -57,14 +59,14 @@ async function runTick(bot: Bot, prisma: PrismaClient) {
 }
 
 async function processUser(
+  db: Db,
   bot: Bot,
-  prisma: PrismaClient,
-  userId: number,
-  telegramId: bigint,
-  timeZone: string,
+  user: UserRow,
+  subs: SubscriptionRow[],
+  now: number,
 ) {
-  const today = startOfToday(timeZone);
-  const subs = await prisma.subscription.findMany({ where: { userId } });
+  const timeZone = user.timezone;
+  const today = startOfToday(timeZone, now);
 
   for (const sub of subs) {
     const period = sub.period as SubscriptionPeriod;
@@ -77,46 +79,47 @@ async function processUser(
       const daysUntil = Math.max(daysBetween(today, next), 1);
       await send(
         bot,
-        telegramId,
+        user.telegramId,
         `🔔 ${whenPhrase(daysUntil)} спишется «${sub.name}» — ${formatMoney(sub.amount, currency)} ` +
           `(${formatDayShort(toDay(next, timeZone))}).`,
       );
-      await prisma.subscription.update({
-        where: { id: sub.id },
-        data: { lastNotifiedAt: sub.nextChargeAt },
-      });
+      await db
+        .update(subscriptions)
+        .set({ lastNotifiedAt: new Date(next), updatedAt: new Date() })
+        .where(eq(subscriptions.id, sub.id));
     }
 
     // 2) Наступившие списания: пишем в историю и сдвигаем дату.
     let chargeTs = sub.nextChargeAt.getTime();
     let guard = 0;
     while (chargeTs <= today && guard++ < 60) {
-      const prev = await prisma.subscriptionCharge.findFirst({
-        where: { subscriptionId: sub.id },
-        orderBy: { chargedAt: 'desc' },
-      });
+      const prev = await db
+        .select()
+        .from(subscriptionCharges)
+        .where(eq(subscriptionCharges.subscriptionId, sub.id))
+        .orderBy(desc(subscriptionCharges.chargedAt))
+        .limit(1)
+        .get();
       const priceIncreased = prev ? sub.amount > prev.amount : false;
 
       try {
-        await prisma.subscriptionCharge.create({
-          data: {
-            subscriptionId: sub.id,
-            amount: sub.amount,
-            currency: sub.currency,
-            chargedAt: new Date(chargeTs),
-            priceIncreased,
-          },
+        await db.insert(subscriptionCharges).values({
+          subscriptionId: sub.id,
+          amount: sub.amount,
+          currency: sub.currency,
+          chargedAt: new Date(chargeTs),
+          priceIncreased,
         });
       } catch (err) {
-        // Спиcание на эту дату уже записано (рестарт посреди обработки) — идём дальше.
-        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+        // Списание на эту дату уже записано (повторный тик посреди обработки) — идём дальше.
+        if (!isUniqueViolation(err)) throw err;
       }
 
       const newNext = nextChargeTs(chargeTs, period, timeZone);
-      await prisma.subscription.update({
-        where: { id: sub.id },
-        data: { nextChargeAt: new Date(newNext) },
-      });
+      await db
+        .update(subscriptions)
+        .set({ nextChargeAt: new Date(newNext), updatedAt: new Date() })
+        .where(eq(subscriptions.id, sub.id));
 
       const lines = [
         `💸 Списание: «${sub.name}» — ${formatMoney(sub.amount, currency)}.`,
@@ -125,16 +128,16 @@ async function processUser(
       if (priceIncreased && prev) {
         lines.push(`⚠️ Подорожало: было ${formatMoney(prev.amount, currency)} → стало ${formatMoney(sub.amount, currency)}.`);
       }
-      await send(bot, telegramId, lines.join('\n'));
+      await send(bot, user.telegramId, lines.join('\n'));
 
       chargeTs = newNext;
     }
   }
 }
 
-async function send(bot: Bot, telegramId: bigint, text: string) {
+async function send(bot: Bot, telegramId: number, text: string) {
   try {
-    const sent = await bot.api.sendMessage(Number(telegramId), text);
+    const sent = await bot.api.sendMessage(telegramId, text);
     console.log(`[scheduler] отправлено ${telegramId} (message_id ${sent.message_id}): ${text.split('\n')[0]}`);
   } catch (err) {
     console.error(`[scheduler] не удалось отправить ${telegramId}:`, err);

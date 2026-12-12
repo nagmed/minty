@@ -1,5 +1,6 @@
-import type { FastifyInstance } from 'fastify';
-import type { Subscription as PrismaSubscription, SubscriptionCharge as PrismaCharge } from '@prisma/client';
+import type { Hono } from 'hono';
+import { and, asc, desc, eq, gte, lt } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   CURRENCIES,
   SUBSCRIPTION_CATEGORY_IDS,
@@ -15,7 +16,6 @@ import {
   weekday,
   zonedDayStart,
   type CalendarChargeEntry,
-  type CreateSubscriptionRequest,
   type Currency,
   type SubscriptionsCalendarDay,
   type SubscriptionsCalendarResponse,
@@ -27,25 +27,56 @@ import {
   type SubscriptionSummary,
   type UpcomingCharge,
 } from '@minty/shared';
-import { prisma } from '../../db';
+import {
+  subscriptionCharges,
+  subscriptions,
+  type Db,
+  type SubscriptionChargeRow,
+  type SubscriptionRow,
+} from '@minty/shared/schema';
+import type { AppEnv } from '../../types';
+import { parseBody } from '../../validation';
 import { awardXp } from '../gamification/service';
 import { convertMinor, resolveRates } from '../exchange/service';
 
-type SubscriptionWithCharges = PrismaSubscription & { charges: PrismaCharge[] };
+type SubscriptionWithCharges = SubscriptionRow & { charges: SubscriptionChargeRow[] };
 
-const subscriptionBodySchema = {
-  type: 'object',
-  properties: {
-    name: { type: 'string', minLength: 1, maxLength: 64 },
-    category: { type: 'string', enum: [...SUBSCRIPTION_CATEGORY_IDS] },
-    amount: { type: 'integer', minimum: 1, maximum: 1_000_000_000_000 },
-    currency: { type: 'string', enum: [...CURRENCIES] },
-    period: { type: 'string', enum: [...SUBSCRIPTION_PERIODS] },
-    nextChargeAt: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
-    remindDays: { type: 'integer', minimum: 0, maximum: 30 },
-  },
-  additionalProperties: false,
-} as const;
+const subscriptionShape = {
+  name: z.string().min(1).max(64),
+  category: z.enum(SUBSCRIPTION_CATEGORY_IDS as [SubscriptionCategory, ...SubscriptionCategory[]]),
+  amount: z.number().int().min(1).max(1_000_000_000_000),
+  currency: z.enum(CURRENCIES),
+  period: z.enum(SUBSCRIPTION_PERIODS),
+  nextChargeAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  remindDays: z.number().int().min(0).max(30),
+};
+
+const createSubscriptionSchema = z
+  .object({
+    name: subscriptionShape.name,
+    category: subscriptionShape.category,
+    amount: subscriptionShape.amount,
+    currency: subscriptionShape.currency,
+    period: subscriptionShape.period,
+    nextChargeAt: subscriptionShape.nextChargeAt,
+    remindDays: subscriptionShape.remindDays.optional(),
+  })
+  .strict();
+
+const patchSubscriptionSchema = z
+  .object({
+    name: subscriptionShape.name.optional(),
+    category: subscriptionShape.category.optional(),
+    amount: subscriptionShape.amount.optional(),
+    currency: subscriptionShape.currency.optional(),
+    period: subscriptionShape.period.optional(),
+    nextChargeAt: subscriptionShape.nextChargeAt.optional(),
+    remindDays: subscriptionShape.remindDays.optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0);
+
+const CHARGES_WITH = { charges: { orderBy: desc(subscriptionCharges.chargedAt), limit: 2 } } as const;
 
 function toShared(sub: SubscriptionWithCharges, timeZone: string): Subscription {
   const [last, prev] = sub.charges;
@@ -64,13 +95,12 @@ function toShared(sub: SubscriptionWithCharges, timeZone: string): Subscription 
   };
 }
 
-async function loadSubscriptions(userId: number, timeZone: string): Promise<Subscription[]> {
-  const subs = await prisma.subscription.findMany({
-    where: { userId },
-    orderBy: { nextChargeAt: 'asc' },
-    include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
+async function loadSubscriptions(db: Db, userId: number): Promise<SubscriptionWithCharges[]> {
+  return db.query.subscriptions.findMany({
+    where: eq(subscriptions.userId, userId),
+    orderBy: asc(subscriptions.nextChargeAt),
+    with: CHARGES_WITH,
   });
-  return subs.map((sub) => toShared(sub, timeZone));
 }
 
 /** Все вхождения списаний подписки в полуинтервале [fromTs, toTs). */
@@ -92,6 +122,7 @@ function occurrencesInRange(
 }
 
 async function buildSummary(
+  db: Db,
   userId: number,
   currency: Currency,
   timeZone: string,
@@ -103,10 +134,8 @@ async function buildSummary(
   const nextMonth = shiftMonths(y, m, 1, 1);
   const monthEnd = zonedDayStart(nextMonth.y, nextMonth.m, 1, timeZone);
 
-  const rates = await resolveRates();
+  const rates = await resolveRates(db);
 
-  // «В месяц»: месячный эквивалент каждой подписки конвертируется и округляется
-  // поэлементно; итог — сумма округлённых (позиции без курса пропускаются).
   let monthlyTotal = 0;
   for (const s of subs) {
     const conv = convertMinor(
@@ -118,15 +147,20 @@ async function buildSummary(
     if (conv !== null) monthlyTotal += conv;
   }
 
-  const monthCharges = await prisma.subscriptionCharge.findMany({
-    where: {
-      subscription: { userId },
-      chargedAt: { gte: new Date(monthStart), lt: new Date(monthEnd) },
-    },
-  });
+  const monthCharges = await db
+    .select({ amount: subscriptionCharges.amount, currency: subscriptionCharges.currency })
+    .from(subscriptionCharges)
+    .innerJoin(subscriptions, eq(subscriptionCharges.subscriptionId, subscriptions.id))
+    .where(
+      and(
+        eq(subscriptions.userId, userId),
+        gte(subscriptionCharges.chargedAt, new Date(monthStart)),
+        lt(subscriptionCharges.chargedAt, new Date(monthEnd)),
+      ),
+    );
   let spentThisMonth = 0;
-  for (const c of monthCharges) {
-    const conv = convertMinor(c.amount, c.currency as Currency, currency, rates);
+  for (const ch of monthCharges) {
+    const conv = convertMinor(ch.amount, ch.currency as Currency, currency, rates);
     if (conv !== null) spentThisMonth += conv;
   }
 
@@ -141,7 +175,6 @@ async function buildSummary(
       chargesLeft += inMonth.length;
       leftThisMonth += inMonth.length * perCharge;
     }
-    // Первая дата >= сегодня: либо внутри месяца, либо следующая за его концом.
     let first = inMonth[0];
     if (first === undefined) {
       let ts = sub.nextChargeAt.getTime();
@@ -176,84 +209,89 @@ async function buildSummary(
   };
 }
 
-export default async function routes(app: FastifyInstance) {
-  app.get('/', async (req): Promise<SubscriptionListResponse> => {
-    const subs = await prisma.subscription.findMany({
-      where: { userId: req.user.id },
-      orderBy: { nextChargeAt: 'asc' },
-      include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
-    });
-    return {
-      items: subs.map((sub) => toShared(sub, req.user.timezone)),
-      summary: await buildSummary(req.user.id, req.user.currency, req.user.timezone, subs),
+export default function routes(app: Hono<AppEnv>) {
+  app.get('/', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const subs = await loadSubscriptions(db, user.id);
+    const response: SubscriptionListResponse = {
+      items: subs.map((sub) => toShared(sub, user.timezone)),
+      summary: await buildSummary(db, user.id, user.currency, user.timezone, subs),
     };
+    return c.json(response);
   });
 
-  app.post('/', { schema: { body: { ...subscriptionBodySchema, required: ['name', 'category', 'amount', 'currency', 'period', 'nextChargeAt'] } } },
-    async (req, reply) => {
-      const body = req.body as CreateSubscriptionRequest;
-      const parsed = parseDay(body.nextChargeAt);
-      if (!parsed) return reply.code(400).send({ error: 'invalid_date' });
+  app.post('/', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const body = await parseBody(c, createSubscriptionSchema);
+    if (!body) return c.json({ error: 'invalid_body' }, 400);
 
-      const created = await prisma.subscription.create({
-        data: {
-          userId: req.user.id,
-          name: body.name,
-          category: body.category,
-          amount: body.amount,
-          currency: body.currency,
-          period: body.period,
-          nextChargeAt: new Date(zonedDayStart(parsed.y, parsed.m, parsed.d, req.user.timezone)),
-          remindDays: body.remindDays ?? 1,
-        },
-        include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
-      });
-      await awardXp(req.user.id, 'subscription_added'); // +15 XP (docs/DESIGN.md)
-      return reply.code(201).send(toShared(created, req.user.timezone));
-    },
-  );
+    const parsed = parseDay(body.nextChargeAt);
+    if (!parsed) return c.json({ error: 'invalid_date' }, 400);
 
-  app.get('/summary', async (req): Promise<SubscriptionSummary> => {
-    const subs = await prisma.subscription.findMany({
-      where: { userId: req.user.id },
-      include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
-    });
-    return buildSummary(req.user.id, req.user.currency, req.user.timezone, subs);
+    const created = await db
+      .insert(subscriptions)
+      .values({
+        userId: user.id,
+        name: body.name,
+        category: body.category,
+        amount: body.amount,
+        currency: body.currency,
+        period: body.period,
+        nextChargeAt: new Date(zonedDayStart(parsed.y, parsed.m, parsed.d, user.timezone)),
+        remindDays: body.remindDays ?? 1,
+      })
+      .returning()
+      .get();
+    await awardXp(db, user.id, 'subscription_added'); // +15 XP (docs/DESIGN.md)
+    return c.json(toShared({ ...created, charges: [] }, user.timezone), 201);
   });
 
-  app.get('/charges', async (req) => {
-    const { limit } = req.query as { limit?: string };
-    const take = Math.min(Math.max(Number(limit) || 50, 1), 100);
-    const charges = await prisma.subscriptionCharge.findMany({
-      where: { subscription: { userId: req.user.id } },
-      orderBy: { chargedAt: 'desc' },
-      take,
-      include: { subscription: true },
-    });
-    const items: SubscriptionCharge[] = charges.map((c) => ({
-      id: c.id,
-      subscriptionId: c.subscriptionId,
-      subscriptionName: c.subscription.name,
-      category: c.subscription.category as SubscriptionCategory,
-      amount: c.amount,
-      currency: c.currency as Currency,
-      chargedAt: toDay(c.chargedAt.getTime(), req.user.timezone),
-      priceIncreased: c.priceIncreased,
-      createdAt: c.createdAt.toISOString(),
+  app.get('/summary', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const subs = await loadSubscriptions(db, user.id);
+    return c.json(await buildSummary(db, user.id, user.currency, user.timezone, subs));
+  });
+
+  app.get('/charges', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const take = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 100);
+    const rows = await db
+      .select({ charge: subscriptionCharges, subscription: subscriptions })
+      .from(subscriptionCharges)
+      .innerJoin(subscriptions, eq(subscriptionCharges.subscriptionId, subscriptions.id))
+      .where(eq(subscriptions.userId, user.id))
+      .orderBy(desc(subscriptionCharges.chargedAt))
+      .limit(take);
+    const items: SubscriptionCharge[] = rows.map(({ charge: ch, subscription: sub }) => ({
+      id: ch.id,
+      subscriptionId: ch.subscriptionId,
+      subscriptionName: sub.name,
+      category: sub.category as SubscriptionCategory,
+      amount: ch.amount,
+      currency: ch.currency as Currency,
+      chargedAt: toDay(ch.chargedAt.getTime(), user.timezone),
+      priceIncreased: ch.priceIncreased,
+      createdAt: ch.createdAt.toISOString(),
     }));
-    return { items };
+    return c.json({ items });
   });
 
-  app.get('/calendar', async (req, reply): Promise<SubscriptionsCalendarResponse | void> => {
-    const tz = req.user.timezone;
-    const { month } = req.query as { month?: string };
+  app.get('/calendar', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const tz = user.timezone;
+    const month = c.req.query('month');
 
     let y: number;
     let m: number;
     if (month !== undefined) {
       const match = /^(\d{4})-(\d{2})$/.exec(month);
       const pm = match ? Number(match[2]) : 0;
-      if (!match || pm < 1 || pm > 12) return reply.code(400).send({ error: 'invalid_month' });
+      if (!match || pm < 1 || pm > 12) return c.json({ error: 'invalid_month' }, 400);
       y = Number(match[1]);
       m = pm;
     } else {
@@ -267,41 +305,40 @@ export default async function routes(app: FastifyInstance) {
     const monthEnd = zonedDayStart(nextMonth.y, nextMonth.m, 1, tz);
     const today = startOfToday(tz);
 
-    const subs = await prisma.subscription.findMany({
-      where: { userId: req.user.id },
-      include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
-    });
+    const subs = await loadSubscriptions(db, user.id);
+    const rates = await resolveRates(db);
 
-    const rates = await resolveRates();
-
-    // История списаний месяца → «списано».
-    const history = await prisma.subscriptionCharge.findMany({
-      where: {
-        subscription: { userId: req.user.id },
-        chargedAt: { gte: new Date(monthStart), lt: new Date(monthEnd) },
-      },
-      include: { subscription: true },
-      orderBy: { chargedAt: 'asc' },
-    });
+    const history = await db
+      .select({ charge: subscriptionCharges, subscription: subscriptions })
+      .from(subscriptionCharges)
+      .innerJoin(subscriptions, eq(subscriptionCharges.subscriptionId, subscriptions.id))
+      .where(
+        and(
+          eq(subscriptions.userId, user.id),
+          gte(subscriptionCharges.chargedAt, new Date(monthStart)),
+          lt(subscriptionCharges.chargedAt, new Date(monthEnd)),
+        ),
+      )
+      .orderBy(asc(subscriptionCharges.chargedAt));
 
     const charges: CalendarChargeEntry[] = [];
     const spentKeys = new Set<string>();
     const converted = new Map<CalendarChargeEntry, number>();
     let spentTotal = 0;
-    for (const c of history) {
-      const day = toDay(c.chargedAt.getTime(), tz);
-      spentKeys.add(`${c.subscriptionId}:${c.chargedAt.getTime()}`);
+    for (const { charge: ch, subscription: sub } of history) {
+      const day = toDay(ch.chargedAt.getTime(), tz);
+      spentKeys.add(`${ch.subscriptionId}:${ch.chargedAt.getTime()}`);
       const entry: CalendarChargeEntry = {
         date: day,
-        subscriptionId: c.subscriptionId,
-        name: c.subscription.name,
-        category: c.subscription.category as SubscriptionCategory,
-        amount: c.amount,
-        currency: c.currency as Currency,
-        period: c.subscription.period as SubscriptionPeriod,
+        subscriptionId: ch.subscriptionId,
+        name: sub.name,
+        category: sub.category as SubscriptionCategory,
+        amount: ch.amount,
+        currency: ch.currency as Currency,
+        period: sub.period as SubscriptionPeriod,
         status: 'spent',
       };
-      const conv = convertMinor(c.amount, c.currency as Currency, req.user.currency, rates);
+      const conv = convertMinor(ch.amount, ch.currency as Currency, user.currency, rates);
       if (conv !== null) {
         spentTotal += conv;
         converted.set(entry, conv);
@@ -309,7 +346,6 @@ export default async function routes(app: FastifyInstance) {
       charges.push(entry);
     }
 
-    // Запланированные вхождения месяца → «впереди» (прошедшие дни — только из истории).
     let upcomingTotal = 0;
     for (const sub of subs) {
       const period = sub.period as SubscriptionPeriod;
@@ -326,7 +362,7 @@ export default async function routes(app: FastifyInstance) {
           period,
           status: 'upcoming',
         };
-        const conv = convertMinor(sub.amount, sub.currency as Currency, req.user.currency, rates);
+        const conv = convertMinor(sub.amount, sub.currency as Currency, user.currency, rates);
         if (conv !== null) {
           upcomingTotal += conv;
           converted.set(entry, conv);
@@ -336,22 +372,22 @@ export default async function routes(app: FastifyInstance) {
     }
 
     const dayMap = new Map<string, SubscriptionsCalendarDay>();
-    for (const c of charges) {
-      const conv = converted.get(c);
+    for (const ch of charges) {
+      const conv = converted.get(ch);
       if (conv === undefined) continue;
-      let entry = dayMap.get(c.date);
+      let entry = dayMap.get(ch.date);
       if (!entry) {
-        entry = { date: c.date, total: 0, spent: 0, upcoming: 0 };
-        dayMap.set(c.date, entry);
+        entry = { date: ch.date, total: 0, spent: 0, upcoming: 0 };
+        dayMap.set(ch.date, entry);
       }
       entry.total += conv;
-      if (c.status === 'spent') entry.spent += conv;
+      if (ch.status === 'spent') entry.spent += conv;
       else entry.upcoming += conv;
     }
 
-    return {
+    const response: SubscriptionsCalendarResponse = {
       month: `${y}-${String(m).padStart(2, '0')}`,
-      currency: req.user.currency,
+      currency: user.currency,
       today: toDay(today, tz),
       firstWeekday: (weekday(monthStart, tz) + 6) % 7,
       spentTotal,
@@ -359,59 +395,78 @@ export default async function routes(app: FastifyInstance) {
       days: [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
       charges,
     };
+    return c.json(response);
   });
 
-  app.get('/:id', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const sub = await prisma.subscription.findFirst({
-      where: { id: Number(id), userId: req.user.id },
-      include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
+  app.get('/:id', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id)) return c.json({ error: 'not_found' }, 404);
+    const sub = await db.query.subscriptions.findFirst({
+      where: and(eq(subscriptions.id, id), eq(subscriptions.userId, user.id)),
+      with: CHARGES_WITH,
     });
-    if (!sub) return reply.code(404).send({ error: 'not_found' });
-    return toShared(sub, req.user.timezone);
+    if (!sub) return c.json({ error: 'not_found' }, 404);
+    return c.json(toShared(sub, user.timezone));
   });
 
-  app.patch('/:id', { schema: { body: { ...subscriptionBodySchema, minProperties: 1 } } }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const existing = await prisma.subscription.findFirst({
-      where: { id: Number(id), userId: req.user.id },
-    });
-    if (!existing) return reply.code(404).send({ error: 'not_found' });
+  app.patch('/:id', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id)) return c.json({ error: 'not_found' }, 404);
+    const existing = await db
+      .select()
+      .from(subscriptions)
+      .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, user.id)))
+      .get();
+    if (!existing) return c.json({ error: 'not_found' }, 404);
 
-    const body = req.body as Partial<CreateSubscriptionRequest>;
+    const body = await parseBody(c, patchSubscriptionSchema);
+    if (!body) return c.json({ error: 'invalid_body' }, 400);
+
     let nextChargeAt: Date | undefined;
     if (body.nextChargeAt !== undefined) {
       const parsed = parseDay(body.nextChargeAt);
-      if (!parsed) return reply.code(400).send({ error: 'invalid_date' });
-      nextChargeAt = new Date(zonedDayStart(parsed.y, parsed.m, parsed.d, req.user.timezone));
+      if (!parsed) return c.json({ error: 'invalid_date' }, 400);
+      nextChargeAt = new Date(zonedDayStart(parsed.y, parsed.m, parsed.d, user.timezone));
     }
 
-    const updated = await prisma.subscription.update({
-      where: { id: existing.id },
-      data: {
+    await db
+      .update(subscriptions)
+      .set({
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
         ...(body.amount !== undefined ? { amount: body.amount } : {}),
         ...(body.currency !== undefined ? { currency: body.currency } : {}),
         ...(body.period !== undefined ? { period: body.period } : {}),
-        ...(nextChargeAt !== undefined ? { nextChargeAt } : {}),
+        ...(nextChargeAt !== undefined ? { nextChargeAt, lastNotifiedAt: null } : {}),
         ...(body.remindDays !== undefined ? { remindDays: body.remindDays } : {}),
-        // Дата/период изменились — напоминание для старой даты больше не актуально.
-        ...(nextChargeAt !== undefined ? { lastNotifiedAt: null } : {}),
-      },
-      include: { charges: { orderBy: { chargedAt: 'desc' }, take: 2 } },
+        updatedAt: new Date(),
+      })
+      .where(eq(subscriptions.id, existing.id));
+
+    const updated = await db.query.subscriptions.findFirst({
+      where: eq(subscriptions.id, existing.id),
+      with: CHARGES_WITH,
     });
-    return toShared(updated, req.user.timezone);
+    return c.json(toShared(updated!, user.timezone));
   });
 
-  app.delete('/:id', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const existing = await prisma.subscription.findFirst({
-      where: { id: Number(id), userId: req.user.id },
-    });
-    if (!existing) return reply.code(404).send({ error: 'not_found' });
-    await prisma.subscription.delete({ where: { id: existing.id } });
-    await awardXp(req.user.id, 'subscription_cancelled'); // +30 XP (docs/DESIGN.md)
-    return reply.code(204).send();
+  app.delete('/:id', async (c): Promise<Response> => {
+    const db = c.get('db');
+    const user = c.get('user');
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id)) return c.json({ error: 'not_found' }, 404);
+    const existing = await db
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, user.id)))
+      .get();
+    if (!existing) return c.json({ error: 'not_found' }, 404);
+    await db.delete(subscriptions).where(eq(subscriptions.id, existing.id));
+    await awardXp(db, user.id, 'subscription_cancelled'); // +30 XP (docs/DESIGN.md)
+    return c.body(null, 204);
   });
 }

@@ -1,10 +1,10 @@
+import { eq, sql } from 'drizzle-orm';
 import { CURRENCIES, type Currency } from '@minty/shared';
-import { prisma } from '../../db';
+import { exchangeRateOverrides, exchangeRates, type Db } from '@minty/shared/schema';
 
 /**
  * Источник курсов — open.er-api.com (ExchangeRate-API, без ключа, дневные
- * обновления ~00:00 UTC). frankfurter.app НЕ подходит: с 2022 ECB не публикует
- * RUB, а frankfurter его исключил (проверено 2026-12-10). База — RUB.
+ * обновления ~00:00 UTC). База — RUB.
  */
 const ER_API_URL = 'https://open.er-api.com/v6/latest/RUB';
 
@@ -12,18 +12,18 @@ const ER_API_URL = 'https://open.er-api.com/v6/latest/RUB';
 const RATED_CURRENCIES = CURRENCIES.filter((c) => c !== 'RUB');
 
 export interface ResolvedRates {
-  /** Календарная дата курсов (день сервера), YYYY-MM-DD; null — кэш пуст. */
+  /** Календарная дата курсов (UTC-день), YYYY-MM-DD; null — кэш пуст. */
   date: string | null;
   /** Курс «RUB за 1 единицу» по валютам; RUB в мапе нет — считается 1. */
   toRub: Map<string, number>;
 }
 
-/** Календарный день сервера, YYYY-MM-DD (локальное время хоста). */
-function todayStr(now = Date.now()): string {
+/** Календарный день в UTC, YYYY-MM-DD (на Workers нет локального TZ хоста; er-api обновляется ~00:00 UTC). */
+export function todayStr(now = Date.now()): string {
   const d = new Date(now);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${m}-${day}`;
 }
 
 interface ErApiResponse {
@@ -32,8 +32,8 @@ interface ErApiResponse {
   rates?: Record<string, number>;
 }
 
-/** Загрузить свежие курсы и положить в кэш на сегодня. Падение — без исключения: остаёмся на том, что есть. */
-async function fetchAndCache(date: string): Promise<void> {
+/** Загрузить свежие курсы и положить в кэш на сегодня одним запросом. Падение — без исключения: остаёмся на том, что есть. */
+async function fetchAndCache(db: Db, date: string): Promise<void> {
   let data: ErApiResponse;
   try {
     const res = await fetch(ER_API_URL, { signal: AbortSignal.timeout(10_000) });
@@ -42,39 +42,40 @@ async function fetchAndCache(date: string): Promise<void> {
     return;
   }
   if (data.result !== 'success' || data.base_code !== 'RUB' || !data.rates) return;
+
   const now = new Date();
-  for (const currency of RATED_CURRENCIES) {
-    const perRub = data.rates[currency];
-    // API отдаёт «сколько валюты за 1 RUB» → инвертируем в «RUB за 1 валюту».
-    if (typeof perRub !== 'number' || !(perRub > 0)) continue;
-    const value = 1 / perRub;
-    await prisma.exchangeRate.upsert({
-      where: { from_date: { from: currency, date } },
-      update: { value, loadedAt: now },
-      create: { from: currency, date, value, loadedAt: now },
+  const rows = RATED_CURRENCIES.flatMap((currency) => {
+    const perRub = data.rates?.[currency];
+    if (typeof perRub !== 'number' || !(perRub > 0)) return [];
+    return [{ from: currency, date, value: 1 / perRub, loadedAt: now }];
+  });
+  if (rows.length === 0) return;
+
+  await db
+    .insert(exchangeRates)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: [exchangeRates.from, exchangeRates.date],
+      set: { value: sql`excluded.value`, loadedAt: now },
     });
-  }
 }
 
 /**
- * Эффективные курсы для конвертации: кэш за сегодня (догружаем из источника,
- * если неполон — TTL кэша ровно сутки по календарному дню), поверх — override.
+ * Эффективные курсы для конвертации: кэш за сегодня (UTC-день), поверх — override.
  * При недоступности источника без кэша валюта просто отсутствует в мапе.
  */
-export async function resolveRates(now = Date.now()): Promise<ResolvedRates> {
+export async function resolveRates(db: Db, now = Date.now()): Promise<ResolvedRates> {
   const date = todayStr(now);
-  const cached = await prisma.exchangeRate.findMany({ where: { date } });
+  let cached = await db.select().from(exchangeRates).where(eq(exchangeRates.date, date));
   const present = new Set(cached.map((r) => r.from));
   if (RATED_CURRENCIES.some((c) => !present.has(c))) {
-    await fetchAndCache(date);
-    cached.push(
-      ...(await prisma.exchangeRate.findMany({ where: { date } })).filter((r) => !present.has(r.from)),
-    );
+    await fetchAndCache(db, date);
+    cached = await db.select().from(exchangeRates).where(eq(exchangeRates.date, date));
   }
 
   const toRub = new Map<string, number>();
   for (const row of cached) toRub.set(row.from, row.value);
-  const overrides = await prisma.exchangeRateOverride.findMany();
+  const overrides = await db.select().from(exchangeRateOverrides);
   for (const o of overrides) toRub.set(o.from, o.value);
 
   return { date: cached.length > 0 || overrides.length > 0 ? date : null, toRub };

@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import { Hono } from 'hono';
+import type { AppEnv } from '../types';
 import type { ServerModule } from './types';
 import subscriptions from './subscriptions/manifest';
 import goals from './goals/manifest';
@@ -9,8 +10,10 @@ import exchange from './exchange/manifest';
 // Реестр модулей: добавление модуля = одна строка здесь (контракт в AGENTS.md).
 export const modules: ServerModule[] = [subscriptions, goals, gamification, stats, exchange];
 
-export async function registerModules(app: FastifyInstance) {
+export function registerModules(app: Hono<AppEnv>) {
   for (const m of modules) {
-    await app.register(m.routes, { prefix: `/api/${m.id}` });
+    const sub = new Hono<AppEnv>();
+    m.routes(sub);
+    app.route(`/api/${m.id}`, sub);
   }
 }

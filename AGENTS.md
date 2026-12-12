@@ -16,10 +16,10 @@ Minty — финансовый трекер в формате Telegram Mini App:
 
 ## Стек
 
-- `server/` — Fastify + TypeScript, Prisma + SQLite, REST API для Mini App
-- `bot/` — grammY: точка входа в Mini App + планировщик напоминаний
+- `server/` — Hono + TypeScript на Cloudflare Workers, Drizzle ORM + Cloudflare D1 (SQLite), REST API для Mini App + статика через Workers Static Assets
+- `bot/` — grammY: webhook-обработчик в том же Worker + планировщик напоминаний через Cron Trigger
 - `web/` — React + Vite + Tailwind, Mini App на `@telegram-apps/sdk`
-- `shared/` — общие типы и константы (DTO, категории, валюты)
+- `shared/` — общие типы, константы, даты (`.`) и Drizzle-схема БД (`@minty/shared/schema`, только для серверного кода)
 
 ## Контракт модульности
 
@@ -27,12 +27,12 @@ Minty — финансовый трекер в формате Telegram Mini App:
 
 Функциональный блок = модуль:
 
-- бэкенд: `server/src/modules/<name>/` — `manifest.ts` (id, название), `routes.ts`, при необходимости `jobs.ts`; таблицы модуля в `prisma/schema.prisma` с префиксом `<name>_`
+- бэкенд: `server/src/modules/<name>/` — `manifest.ts` (id, название), `routes.ts`; таблицы модуля в `shared/src/schema.ts` с префиксом `<name>_`, SQL-миграции в `server/migrations/`
 - фронтенд: `web/src/modules/<name>/` — `manifest.ts` (id; табы: title, icon, order — у модуля может быть несколько табов, как «Календарь» у подписок) + экраны; модули подхватываются автоматически через `import.meta.glob`
 
 Правила:
 
-- Добавление модуля НЕ должно менять код ядра. Разрешённые касания: одна строка в `server/src/modules/registry.ts` и таблицы в `prisma/schema.prisma`.
+- Добавление модуля НЕ должно менять код ядра. Разрешённые касания: одна строка в `server/src/modules/registry.ts` и таблицы в `shared/src/schema.ts` (+ миграция).
 - Удаление модуля = удалить его папки и строку в реестре.
 - Общий код выносим в ядро/`shared` только если он нужен двум и более модулям.
 
@@ -42,8 +42,8 @@ Minty — финансовый трекер в формате Telegram Mini App:
 
 ## Секреты и окружение
 
-- Токен бота и прочие секреты — только через `.env` (не коммитить; образец — `.env.example`).
-- initData Telegram валидировать на сервере по HMAC при каждом запросе.
+- Токен бота и прочие секреты: локально — `server/.env` / `.dev.vars` (не коммитить), в Cloudflare — `wrangler secret put` и `[vars]` в `wrangler.toml`.
+- initData Telegram валидировать на сервере по HMAC (Web Crypto) при каждом запросе.
 
 ## Git
 
